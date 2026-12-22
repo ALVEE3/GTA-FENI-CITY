@@ -5,13 +5,20 @@ export interface UrbanMaterials {
   primaryRoad: THREE.MeshStandardMaterial;
   localRoad: THREE.MeshStandardMaterial;
   flyoverDeck: THREE.MeshStandardMaterial;
+  sidewalk: THREE.MeshStandardMaterial;
+  pondBank: THREE.MeshStandardMaterial;
   railway: THREE.MeshStandardMaterial;
   commercialWall: THREE.MeshStandardMaterial;
   residentialWall: THREE.MeshStandardMaterial;
   mosqueWall: THREE.MeshStandardMaterial;
+  heritageBrick: THREE.MeshStandardMaterial;
   rooftop: THREE.MeshStandardMaterial;
   concreteDetail: THREE.MeshStandardMaterial;
+  darkMetal: THREE.MeshStandardMaterial;
+  lampBulb: THREE.MeshStandardMaterial;
+  waterTankBlue: THREE.MeshStandardMaterial;
   parkGrass: THREE.MeshStandardMaterial;
+  stadiumTurf: THREE.MeshStandardMaterial;
   groundTerrain: THREE.MeshStandardMaterial;
   water: THREE.MeshStandardMaterial;
   waterNormalMap: THREE.CanvasTexture;
@@ -408,6 +415,76 @@ function createWaterMaterial(): { mat: THREE.MeshStandardMaterial; normalMap: TH
   return { mat, normalMap };
 }
 
+function createSidewalkMaterial(): THREE.MeshStandardMaterial {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#9aa0a6';
+  ctx.fillRect(0, 0, 256, 256);
+  // Concrete paving slabs
+  ctx.strokeStyle = 'rgba(40,44,48,0.4)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 256; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+  addNoise(ctx, 256, 256, 30, 2);
+  return new THREE.MeshStandardMaterial({
+    map: finalizeTexture(c, 1, 1, true),
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+}
+
+function createHeritageBrickMaterial(): THREE.MeshStandardMaterial {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#8f3d32';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#cbbba8';
+  for (let y = 0; y < 256; y += 16) {
+    ctx.fillRect(0, y, 256, 2);
+    const offset = (y / 16) % 2 === 0 ? 0 : 16;
+    for (let x = offset; x < 256; x += 32) {
+      ctx.fillRect(x, y, 2, 16);
+    }
+  }
+  addNoise(ctx, 256, 256, 28, 2);
+  return new THREE.MeshStandardMaterial({
+    map: finalizeTexture(c, 2, 2, true),
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+}
+
+function createStadiumTurfMaterial(): THREE.MeshStandardMaterial {
+  const [c, ctx] = makeCanvas(512, 512);
+  // Striped mowed football/cricket field
+  for (let y = 0; y < 512; y += 32) {
+    ctx.fillStyle = (y / 32) % 2 === 0 ? '#2f8a47' : '#389b52';
+    ctx.fillRect(0, y, 512, 32);
+  }
+  // White pitch markings
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(26, 26, 460, 460);
+  ctx.beginPath();
+  ctx.moveTo(26, 256);
+  ctx.lineTo(486, 256);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(256, 256, 56, 0, Math.PI * 2);
+  ctx.stroke();
+  // Penalty boxes
+  ctx.strokeRect(146, 26, 220, 74);
+  ctx.strokeRect(146, 412, 220, 74);
+  return new THREE.MeshStandardMaterial({
+    map: finalizeTexture(c, 1, 1, true),
+    roughness: 0.9,
+  });
+}
+
 let cachedMaterials: UrbanMaterials | null = null;
 
 export function getUrbanMaterials(): UrbanMaterials {
@@ -417,6 +494,12 @@ export function getUrbanMaterials(): UrbanMaterials {
   const residentialWall = createBuildingFacade('residential');
   const mosqueWall = createBuildingFacade('mosque');
   const { mat: water, normalMap: waterNormalMap } = createWaterMaterial();
+  const lampBulb = new THREE.MeshStandardMaterial({
+    color: 0xffeaa7,
+    emissive: new THREE.Color(0xffbe55),
+    emissiveIntensity: 0.2,
+    roughness: 0.3,
+  });
 
   const [parkCanvas, parkCtx] = makeCanvas(256, 256);
   parkCtx.fillStyle = '#3f7d47';
@@ -428,20 +511,39 @@ export function getUrbanMaterials(): UrbanMaterials {
     primaryRoad: createRoadMaterial('primary'),
     localRoad: createRoadMaterial('local'),
     flyoverDeck: createRoadMaterial('flyover'),
+    sidewalk: createSidewalkMaterial(),
+    pondBank: new THREE.MeshStandardMaterial({
+      color: 0x7c7b72,
+      roughness: 0.92,
+      metalness: 0.02,
+    }),
     railway: createRailwayMaterial(),
     commercialWall,
     residentialWall,
     mosqueWall,
+    heritageBrick: createHeritageBrickMaterial(),
     rooftop: createRooftopMaterial(),
     concreteDetail: new THREE.MeshStandardMaterial({
       color: 0x8d939c,
       roughness: 0.88,
       metalness: 0.08,
     }),
+    darkMetal: new THREE.MeshStandardMaterial({
+      color: 0x353b44,
+      roughness: 0.55,
+      metalness: 0.72,
+    }),
+    lampBulb,
+    waterTankBlue: new THREE.MeshStandardMaterial({
+      color: 0x1e6091,
+      roughness: 0.45,
+      metalness: 0.12,
+    }),
     parkGrass: new THREE.MeshStandardMaterial({
       map: finalizeTexture(parkCanvas, 1, 1, true),
       roughness: 0.92,
     }),
+    stadiumTurf: createStadiumTurfMaterial(),
     groundTerrain: createGroundMaterial(),
     water,
     waterNormalMap,
@@ -459,6 +561,7 @@ export function getUrbanMaterials(): UrbanMaterials {
       commercialWall.emissiveIntensity = intensity;
       residentialWall.emissiveIntensity = isNight ? 0.95 : 0.04;
       mosqueWall.emissiveIntensity = isNight ? 1.0 : 0.06;
+      lampBulb.emissiveIntensity = isNight ? 3.2 : 0.15;
     },
   };
 

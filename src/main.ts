@@ -6,6 +6,8 @@ import type { MapOverview, TileIndex } from './map/types';
 import { WorldStreamer } from './map/worldStreamer';
 import { CarController } from './player/carController';
 import { MapUI } from './ui/mapUI';
+import { buildFeniHeroLandmarks } from './world/landmarks';
+import { TrafficSystem } from './world/trafficSystem';
 
 type TimePreset = 'day' | 'sunset' | 'night';
 
@@ -124,8 +126,13 @@ async function bootstrap(): Promise<void> {
     scene.add(sunLight);
     scene.add(sunLight.target);
 
-    // World Streamer
+    // World Streamer + Architectural Hero Landmarks + Local Feni AI Traffic
     const streamer = new WorldStreamer(scene, overview, tileIndex, baseUrl);
+    const landmarkSystem = buildFeniHeroLandmarks(overview.landmarks);
+    scene.add(landmarkSystem.group);
+
+    const traffic = new TrafficSystem(overview.roads, 65);
+    scene.add(traffic.group);
 
     // Spawn player at Trunk Road / Zero Point
     const spawn = overview.landmarks[0] || { x: 0, z: 0 };
@@ -208,9 +215,12 @@ async function bootstrap(): Promise<void> {
         fpsAccum = 0;
       }
 
-      car.update(dt, streamer.activeColliders, mapUI.isOpen);
+      car.update(dt, streamer.activeColliders, mapUI.isOpen, landmarkSystem.getFlyoverElevation);
       car.updateCamera(camera, dt);
       streamer.update(car.position.x, car.position.z);
+      if (!mapUI.isOpen) {
+        traffic.update(dt, landmarkSystem.getFlyoverElevation);
+      }
 
       // Keep directional sun shadow frustum centered around the player car
       sunLight.position.set(

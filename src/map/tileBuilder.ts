@@ -3,13 +3,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { getUrbanMaterials } from './textures';
 import type { BuildingCollider, RoadClass, TileData, Vec2 } from './types';
 
-const ROAD_WIDTH: Record<RoadClass, { width: number; y: number }> = {
-  highway: { width: 17, y: 0.14 },
-  primary: { width: 12.5, y: 0.12 },
-  secondary: { width: 9.2, y: 0.1 },
-  tertiary: { width: 7.2, y: 0.08 },
-  residential: { width: 5.4, y: 0.06 },
-  service: { width: 4.0, y: 0.05 },
+const ROAD_WIDTH: Record<RoadClass, { width: number; y: number; sidewalk: number }> = {
+  highway: { width: 17, y: 0.14, sidewalk: 2.2 },
+  primary: { width: 12.5, y: 0.12, sidewalk: 2.0 },
+  secondary: { width: 9.2, y: 0.1, sidewalk: 1.6 },
+  tertiary: { width: 7.2, y: 0.08, sidewalk: 1.2 },
+  residential: { width: 5.4, y: 0.06, sidewalk: 0 },
+  service: { width: 4.0, y: 0.05, sidewalk: 0 },
 };
 
 function hash2D(x: number, z: number): number {
@@ -35,7 +35,8 @@ function createUVRibbonGeometry(
   points: Vec2[],
   width: number,
   y: number,
-  vRepeatMeters = 14
+  vRepeatMeters = 14,
+  lateralOffset = 0
 ): THREE.BufferGeometry | null {
   if (points.length < 2) return null;
   const half = width * 0.5;
@@ -53,13 +54,17 @@ function createUVRibbonGeometry(
     const len = Math.hypot(dx, dz);
     if (len < 0.2) continue;
 
-    const nx = (-dz / len) * half;
-    const nz = (dx / len) * half;
+    const ux = -dz / len;
+    const uz = dx / len;
+    const ox = ux * lateralOffset;
+    const oz = uz * lateralOffset;
+    const nx = ux * half;
+    const nz = uz * half;
 
-    const ax = x0 + nx, az = z0 + nz;
-    const bx = x0 - nx, bz = z0 - nz;
-    const cx = x1 + nx, cz = z1 + nz;
-    const dx2 = x1 - nx, dz2 = z1 - nz;
+    const ax = x0 + ox + nx, az = z0 + oz + nz;
+    const bx = x0 + ox - nx, bz = z0 + oz - nz;
+    const cx = x1 + ox + nx, cz = z1 + oz + nz;
+    const dx2 = x1 + ox - nx, dz2 = z1 + oz - nz;
 
     const v0 = vCursor;
     const v1 = vCursor + len / vRepeatMeters;
@@ -112,7 +117,6 @@ function createWorldUVPolygon(
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, y, 0);
 
-  // World-space planar UVs so textures never stretch
   const pos = geo.attributes.position;
   const uv = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
@@ -131,7 +135,6 @@ function createBuildingWalls(points: Vec2[], height: number): THREE.BufferGeomet
   const positions: number[] = [];
   const uvs: number[] = [];
 
-  // Ensure consistent outward-facing winding using signed area
   let area = 0;
   for (let i = 0; i < points.length; i++) {
     const [x0, z0] = points[i];
@@ -140,8 +143,8 @@ function createBuildingWalls(points: Vec2[], height: number): THREE.BufferGeomet
   }
   const ring = area > 0 ? [...points].reverse() : points;
 
-  const uTileMeters = 14; // 4 facade bays across 14m
-  const vTileMeters = 12.8; // 4 floors vertically across 12.8m
+  const uTileMeters = 14;
+  const vTileMeters = 12.8;
   let uCursor = 0;
 
   for (let i = 0; i < ring.length; i++) {
@@ -156,7 +159,6 @@ function createBuildingWalls(points: Vec2[], height: number): THREE.BufferGeomet
 
     const vTop = height / vTileMeters;
 
-    // Two triangles per wall quad
     positions.push(
       x0, 0, z0,
       x1, 0, z1,
@@ -165,7 +167,6 @@ function createBuildingWalls(points: Vec2[], height: number): THREE.BufferGeomet
       x1, height, z1,
       x0, height, z0
     );
-    // Align floor 3 (ground floor) to v=0 and top floors upward
     uvs.push(
       u0, 0,
       u1, 0,
@@ -200,35 +201,47 @@ export function buildTileMesh(data: TileData): BuiltTile {
     primaryRoad: [] as THREE.BufferGeometry[],
     localRoad: [] as THREE.BufferGeometry[],
     flyoverDeck: [] as THREE.BufferGeometry[],
+    sidewalk: [] as THREE.BufferGeometry[],
+    pondBank: [] as THREE.BufferGeometry[],
     railway: [] as THREE.BufferGeometry[],
     commercialWall: [] as THREE.BufferGeometry[],
     residentialWall: [] as THREE.BufferGeometry[],
     mosqueWall: [] as THREE.BufferGeometry[],
     rooftop: [] as THREE.BufferGeometry[],
     concreteDetail: [] as THREE.BufferGeometry[],
+    darkMetal: [] as THREE.BufferGeometry[],
+    lampBulb: [] as THREE.BufferGeometry[],
+    waterTankBlue: [] as THREE.BufferGeometry[],
     parkGrass: [] as THREE.BufferGeometry[],
     water: [] as THREE.BufferGeometry[],
     treeFoliage: [] as THREE.BufferGeometry[],
     treeTrunk: [] as THREE.BufferGeometry[],
   };
 
-  // 1. Parks & Stadium Grass
+  // 1. Parks & Open Green Spaces
   for (const park of data.parks) {
     const geo = createWorldUVPolygon(park.p, 0.03, 18);
     if (geo) buckets.parkGrass.push(geo);
   }
 
-  // 2. Water bodies (Raja Jhir Dighi, Bijoy Singh Dighi, rivers & canals)
+  // 2. Ponds, Dighis & Rivers with Concrete/Stone Perimeter Embankments
   for (const w of data.water) {
-    const geo = createWorldUVPolygon(w.p, 0.04, 24);
+    const geo = createWorldUVPolygon(w.p, 0.05, 24);
     if (geo) buckets.water.push(geo);
+
+    // Raised concrete/earthen pond bank border around every Feni pukur / dighi
+    if (w.p.length >= 4) {
+      const bankGeo = createUVRibbonGeometry(w.p, 1.8, 0.24, 6);
+      if (bankGeo) buckets.pondBank.push(bankGeo);
+    }
   }
   for (const ww of data.waterways) {
     const geo = createUVRibbonGeometry(ww.p, ww.w, 0.04, 24);
     if (geo) buckets.water.push(geo);
   }
 
-  // 3. Textured Roads & Mohipal Flyover Bridges
+  // 3. Textured Roads, Raised Sidewalks, Street Lamps & Bridges
+  let lampCount = 0;
   for (const r of data.roads) {
     const spec = ROAD_WIDTH[r.c] || ROAD_WIDTH.residential;
     const isBridge = r.b === 1;
@@ -242,7 +255,49 @@ export function buildTileMesh(data: TileData): BuiltTile {
       else buckets.localRoad.push(roadGeo);
     }
 
-    // Concrete piers for Mohipal Flyover & bridges
+    // Raised concrete sidewalks flanking major urban roads
+    if (!isBridge && spec.sidewalk > 0) {
+      const offset = spec.width * 0.5 + spec.sidewalk * 0.5;
+      const leftWalk = createUVRibbonGeometry(r.p, spec.sidewalk, roadY + 0.12, 4, offset);
+      const rightWalk = createUVRibbonGeometry(r.p, spec.sidewalk, roadY + 0.12, 4, -offset);
+      if (leftWalk) buckets.sidewalk.push(leftWalk);
+      if (rightWalk) buckets.sidewalk.push(rightWalk);
+    }
+
+    // Street lamps & concrete utility poles along highway, primary, and secondary roads
+    if ((r.c === 'highway' || r.c === 'primary' || r.c === 'secondary') && lampCount < 28) {
+      let distAccum = 0;
+      for (let i = 0; i < r.p.length - 1 && lampCount < 28; i++) {
+        const [x0, z0] = r.p[i];
+        const [x1, z1] = r.p[i + 1];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dz);
+        distAccum += len;
+        if (distAccum >= 46 && len > 0.5) {
+          distAccum = 0;
+          const ux = -dz / len;
+          const uz = dx / len;
+          const side = lampCount % 2 === 0 ? 1 : -1;
+          const poleDist = spec.width * 0.5 + 0.9;
+          const px = x1 + ux * poleDist * side;
+          const pz = z1 + uz * poleDist * side;
+
+          const pole = normalizeForMerge(new THREE.CylinderGeometry(0.11, 0.16, 7.2, 6));
+          pole.translate(px, roadY + 3.6, pz);
+          buckets.darkMetal.push(pole);
+
+          const armX = px - ux * 1.1 * side;
+          const armZ = pz - uz * 1.1 * side;
+          const bulb = normalizeForMerge(new THREE.BoxGeometry(0.75, 0.22, 0.35));
+          bulb.translate(armX, roadY + 7.1, armZ);
+          buckets.lampBulb.push(bulb);
+          lampCount++;
+        }
+      }
+    }
+
+    // Concrete piers for bridges
     if (isBridge && r.p.length >= 2) {
       for (let i = 0; i < r.p.length; i += 2) {
         const [px, pz] = r.p[i];
@@ -293,17 +348,29 @@ export function buildTileMesh(data: TileData): BuiltTile {
       const roof = createWorldUVPolygon(b.p, height + 0.02, 12);
       if (roof) buckets.rooftop.push(roof);
 
-      // Rooftop architectural details: Mosque dome or Bangladeshi overhead water tank & stair-head
+      // Bangladeshi rooftop details: Mosque dome + minaret, or chileykotha stair-head + Gazi blue/black water tank
       if (b.t === 'mosque') {
-        const dome = normalizeForMerge(
-          new THREE.SphereGeometry(Math.min(3.8, (maxX - minX) * 0.25), 10, 8)
-        );
-        dome.translate(cx, height + 1.4, cz);
+        const domeR = Math.min(3.8, (maxX - minX) * 0.25);
+        const dome = normalizeForMerge(new THREE.SphereGeometry(domeR, 10, 8));
+        dome.translate(cx, height + domeR * 0.4, cz);
         buckets.mosqueWall.push(dome);
-      } else if (levels >= 2 && seed > 0.42) {
-        const tank = normalizeForMerge(new THREE.CylinderGeometry(0.7, 0.7, 1.4, 8));
-        tank.translate(cx, height + 0.7, cz);
-        buckets.concreteDetail.push(tank);
+
+        const minaret = normalizeForMerge(new THREE.CylinderGeometry(0.45, 0.65, 8.5, 8));
+        minaret.translate(minX + 1.2, height + 4.25, minZ + 1.2);
+        buckets.mosqueWall.push(minaret);
+      } else if (levels >= 2) {
+        if (seed > 0.35) {
+          const tank = normalizeForMerge(new THREE.CylinderGeometry(0.68, 0.68, 1.35, 8));
+          tank.translate(cx + 0.8, height + 0.68, cz);
+          if (seed > 0.68) buckets.waterTankBlue.push(tank);
+          else buckets.darkMetal.push(tank);
+        }
+        if (seed > 0.55 && maxX - minX > 6 && maxZ - minZ > 6) {
+          // Chileykotha (rooftop stair access room common across Bangladesh)
+          const stair = normalizeForMerge(new THREE.BoxGeometry(2.8, 2.4, 2.8));
+          stair.translate(cx - 1.0, height + 1.2, cz - 0.6);
+          buckets.concreteDetail.push(stair);
+        }
       }
 
       colliders.push({ minX, maxX, minZ, maxZ });
@@ -312,19 +379,27 @@ export function buildTileMesh(data: TileData): BuiltTile {
     }
   }
 
-  // 6. Lush layered trees in parks
+  // 6. Layered trees in parks and around ponds
   let treeCount = 0;
-  for (const park of data.parks) {
-    if (treeCount > 24 || park.p.length < 3) break;
-    const [tx, tz] = park.p[0];
-    const trunk = normalizeForMerge(new THREE.CylinderGeometry(0.22, 0.36, 3.6, 6));
-    trunk.translate(tx, 1.8, tz);
+  const addTree = (tx: number, tz: number) => {
+    const trunk = normalizeForMerge(new THREE.CylinderGeometry(0.22, 0.36, 3.8, 6));
+    trunk.translate(tx, 1.9, tz);
     buckets.treeTrunk.push(trunk);
 
-    const crown1 = normalizeForMerge(new THREE.DodecahedronGeometry(2.3, 1));
-    crown1.translate(tx, 4.4, tz);
+    const crown1 = normalizeForMerge(new THREE.DodecahedronGeometry(2.4, 1));
+    crown1.translate(tx, 4.6, tz);
     buckets.treeFoliage.push(crown1);
     treeCount++;
+  };
+
+  for (const park of data.parks) {
+    if (treeCount > 28 || park.p.length < 3) break;
+    addTree(park.p[0][0], park.p[0][1]);
+    if (park.p.length > 4) addTree(park.p[2][0], park.p[2][1]);
+  }
+  for (const w of data.water) {
+    if (treeCount > 36 || w.p.length < 5) break;
+    addTree(w.p[0][0] + 2.5, w.p[0][1] + 2.5);
   }
 
   const createdGeos: THREE.BufferGeometry[] = [];
@@ -348,6 +423,8 @@ export function buildTileMesh(data: TileData): BuiltTile {
 
   flushBucket(buckets.parkGrass, mats.parkGrass, false, true);
   flushBucket(buckets.water, mats.water, false, true);
+  flushBucket(buckets.pondBank, mats.pondBank, false, true);
+  flushBucket(buckets.sidewalk, mats.sidewalk, false, true);
   flushBucket(buckets.highwayRoad, mats.highwayRoad, false, true);
   flushBucket(buckets.primaryRoad, mats.primaryRoad, false, true);
   flushBucket(buckets.localRoad, mats.localRoad, false, true);
@@ -358,6 +435,9 @@ export function buildTileMesh(data: TileData): BuiltTile {
   flushBucket(buckets.mosqueWall, mats.mosqueWall, true, true);
   flushBucket(buckets.rooftop, mats.rooftop, false, true);
   flushBucket(buckets.concreteDetail, mats.concreteDetail, true, true);
+  flushBucket(buckets.darkMetal, mats.darkMetal, true, true);
+  flushBucket(buckets.lampBulb, mats.lampBulb, false, false);
+  flushBucket(buckets.waterTankBlue, mats.waterTankBlue, true, true);
   flushBucket(buckets.treeTrunk, mats.treeTrunk, true, true);
   flushBucket(buckets.treeFoliage, mats.treeFoliage, true, true);
 

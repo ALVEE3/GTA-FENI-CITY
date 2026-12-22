@@ -123,7 +123,12 @@ export class CarController {
     this.group.position.copy(this.position);
   }
 
-  public update(dt: number, colliders: BuildingCollider[], paused: boolean): void {
+  public update(
+    dt: number,
+    colliders: BuildingCollider[],
+    paused: boolean,
+    getElevation: (x: number, z: number) => number = () => 0
+  ): void {
     if (!paused) {
       const forward = this.keys.has('KeyW') || this.keys.has('ArrowUp');
       const backward = this.keys.has('KeyS') || this.keys.has('ArrowDown');
@@ -165,19 +170,22 @@ export class CarController {
       const nextX = this.position.x + vx * dt;
       const nextZ = this.position.z + vz * dt;
 
-      // Simple AABB building collision response
+      // Simple AABB building collision response (skip ground colliders when elevated on Mohipal Flyover)
+      const nextY = getElevation(nextX, nextZ) + 0.16;
       const carRadius = 1.6;
       let hit = false;
-      for (let i = 0; i < colliders.length; i++) {
-        const c = colliders[i];
-        if (
-          nextX + carRadius > c.minX &&
-          nextX - carRadius < c.maxX &&
-          nextZ + carRadius > c.minZ &&
-          nextZ - carRadius < c.maxZ
-        ) {
-          hit = true;
-          break;
+      if (nextY < 2.2) {
+        for (let i = 0; i < colliders.length; i++) {
+          const c = colliders[i];
+          if (
+            nextX + carRadius > c.minX &&
+            nextX - carRadius < c.maxX &&
+            nextZ + carRadius > c.minZ &&
+            nextZ - carRadius < c.maxZ
+          ) {
+            hit = true;
+            break;
+          }
         }
       }
 
@@ -186,6 +194,7 @@ export class CarController {
       } else {
         this.position.x = nextX;
         this.position.z = nextZ;
+        this.position.y += (nextY - this.position.y) * Math.min(1, dt * 12);
       }
 
       // Spin wheels
