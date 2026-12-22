@@ -1,0 +1,114 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    outputs:
+      has_site: ${{ steps.detect.outputs.has_site }}
+      publish_dir: ${{ steps.detect.outputs.publish_dir }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for Node.js project
+        id: node_check
+        shell: bash
+        run: |
+          if [ -f package.json ]; then
+            echo "has_package_json=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_package_json=false" >> "$GITHUB_OUTPUT"
+            echo "No package.json found yet — skipping Node.js build/test steps."
+          fi
+
+      - name: Setup Node.js
+        if: steps.node_check.outputs.has_package_json == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        if: steps.node_check.outputs.has_package_json == 'true'
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Lint
+        if: steps.node_check.outputs.has_package_json == 'true'
+        shell: bash
+        run: npm run lint --if-present
+
+      - name: Test
+        if: steps.node_check.outputs.has_package_json == 'true'
+        shell: bash
+        run: npm test --if-present
+
+      - name: Build
+        if: steps.node_check.outputs.has_package_json == 'true'
+        shell: bash
+        run: npm run build --if-present
+
+      - name: Detect publish directory
+        id: detect
+        shell: bash
+        run: |
+          if [ -f dist/index.html ]; then
+            echo "publish_dir=dist" >> "$GITHUB_OUTPUT"
+            echo "has_site=true" >> "$GITHUB_OUTPUT"
+          elif [ -f build/index.html ]; then
+            echo "publish_dir=build" >> "$GITHUB_OUTPUT"
+            echo "has_site=true" >> "$GITHUB_OUTPUT"
+          elif [ -f index.html ]; then
+            echo "publish_dir=." >> "$GITHUB_OUTPUT"
+            echo "has_site=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish_dir=" >> "$GITHUB_OUTPUT"
+            echo "has_site=false" >> "$GITHUB_OUTPUT"
+            echo "No index.html or built dist/build output found yet — skipping GitHub Pages upload."
+          fi
+
+      - name: Configure Pages
+        if: github.event_name != 'pull_request' && steps.detect.outputs.has_site == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request' && steps.detect.outputs.has_site == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.detect.outputs.publish_dir }}
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build-and-test
+    if: github.event_name != 'pull_request' && needs.build-and-test.outputs.has_site == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
