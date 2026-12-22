@@ -158,6 +158,45 @@ canvas {
   gap: 8px;
 }
 
+.hud-pills-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-pill {
+  pointer-events: auto;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(18, 16, 30, 0.85);
+  color: #7bed9f;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.mode-pill:hover {
+  background: rgba(34, 42, 66, 0.95);
+  transform: translateY(-1px);
+}
+
+.mode-pill.drone-active {
+  background: linear-gradient(90deg, #00d2d3, #1dd1a1);
+  color: #0d1620;
+  border-color: transparent;
+}
+
+.alt-readout {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #48dbfb;
+  letter-spacing: 0.8px;
+}
+
 .time-pill {
   padding: 4px 12px;
   border-radius: 999px;

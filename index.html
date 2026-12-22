@@ -32,10 +32,16 @@
       </div>
 
       <div class="hud-top-right">
-        <div class="time-pill" id="time-pill">SUNSET</div>
+        <div class="hud-pills-row">
+          <button class="mode-pill" id="mode-pill" title="Click or press V to switch between Car and Drone">
+            CAR MODE [V]
+          </button>
+          <div class="time-pill" id="time-pill">FENI DAYLIGHT</div>
+        </div>
         <div class="speed-card">
           <span id="speed-value">0</span>
           <span class="speed-unit">KM/H</span>
+          <span id="alt-readout" class="alt-readout hidden">• ALT 0M</span>
         </div>
         <div class="stats-mini" id="stats-mini">Tiles: 0 • FPS: 60</div>
       </div>
@@ -48,14 +54,15 @@
       </div>
 
       <!-- Controls Bar -->
-      <div class="controls-bar">
+      <div class="controls-bar" id="controls-bar">
         <span><b>WASD / ↑↓←→</b> Drive</span>
-        <span><b>SPACE</b> Drift</span>
-        <span><b>SHIFT</b> Nitro</span>
+        <span><b>V</b> Switch Drone</span>
+        <span><b>SPACE</b> Drift / Ascend</span>
+        <span><b>Q / CTRL</b> Descend</span>
+        <span><b>SHIFT</b> Boost</span>
         <span><b>C</b> Camera</span>
         <span><b>T</b> Time</span>
         <span><b>M</b> Upazila Map</span>
-        <span><b>R</b> Reset Car</span>
       </div>
     </div>
 

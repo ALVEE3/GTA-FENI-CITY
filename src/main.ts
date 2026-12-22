@@ -5,6 +5,7 @@ import { getUrbanMaterials } from './map/textures';
 import type { MapOverview, TileIndex } from './map/types';
 import { WorldStreamer } from './map/worldStreamer';
 import { CarController } from './player/carController';
+import { DroneController } from './player/droneController';
 import { MapUI } from './ui/mapUI';
 import { buildFeniHeroLandmarks } from './world/landmarks';
 import { TrafficSystem } from './world/trafficSystem';
@@ -134,10 +135,35 @@ async function bootstrap(): Promise<void> {
     const traffic = new TrafficSystem(overview.roads, 65);
     scene.add(traffic.group);
 
-    // Spawn player at Trunk Road / Zero Point
+    // Spawn player car at Trunk Road / Zero Point + dockable aerial drone
     const spawn = overview.landmarks[0] || { x: 0, z: 0 };
     const car = new CarController(spawn.x, spawn.z);
     scene.add(car.group);
+
+    const drone = new DroneController();
+    scene.add(drone.group);
+
+    let vehicleMode: 'car' | 'drone' = 'car';
+    const modePill = document.getElementById('mode-pill')!;
+    const altReadout = document.getElementById('alt-readout')!;
+
+    const toggleVehicleMode = () => {
+      if (vehicleMode === 'car') {
+        vehicleMode = 'drone';
+        car.speed = 0;
+        drone.launchFrom(car.position.x, car.position.y, car.position.z, car.heading);
+        modePill.textContent = 'DRONE MODE [V]';
+        modePill.classList.add('drone-active');
+        altReadout.classList.remove('hidden');
+      } else {
+        vehicleMode = 'car';
+        drone.dock();
+        modePill.textContent = 'CAR MODE [V]';
+        modePill.classList.remove('drone-active');
+        altReadout.classList.add('hidden');
+      }
+    };
+    modePill.addEventListener('click', toggleVehicleMode);
 
     let currentTime: TimePreset = 'day';
     let sunOffset: [number, number, number] = TIME_PRESETS.day.sunOffset;
@@ -156,6 +182,7 @@ async function bootstrap(): Promise<void> {
       hemiLight.intensity = cfg.hemiIntensity;
       const isNight = preset === 'night';
       car.setNightMode(isNight);
+      drone.setNightMode(isNight);
       urbanMats.setNightMode(isNight);
       timePill.textContent = cfg.label;
     };
@@ -166,8 +193,14 @@ async function bootstrap(): Promise<void> {
         const next: TimePreset =
           currentTime === 'day' ? 'sunset' : currentTime === 'sunset' ? 'night' : 'day';
         applyTimePreset(next);
+      } else if (e.code === 'KeyV') {
+        toggleVehicleMode();
       } else if (e.code === 'KeyR') {
-        car.teleport(spawn.x, spawn.z);
+        if (vehicleMode === 'drone') {
+          drone.teleport(spawn.x, spawn.z);
+        } else {
+          car.teleport(spawn.x, spawn.z);
+        }
       }
     });
 
@@ -178,7 +211,11 @@ async function bootstrap(): Promise<void> {
     const statsEl = document.getElementById('stats-mini')!;
 
     const mapUI = new MapUI(overview, (x, z, label) => {
-      car.teleport(x, z);
+      if (vehicleMode === 'drone') {
+        drone.teleport(x, z);
+      } else {
+        car.teleport(x, z);
+      }
       districtNameEl.textContent = label.toUpperCase();
     });
 
@@ -215,46 +252,59 @@ async function bootstrap(): Promise<void> {
         fpsAccum = 0;
       }
 
-      car.update(dt, streamer.activeColliders, mapUI.isOpen, landmarkSystem.getFlyoverElevation);
-      car.updateCamera(camera, dt);
-      streamer.update(car.position.x, car.position.z);
+      if (vehicleMode === 'drone') {
+        drone.update(dt, mapUI.isOpen, landmarkSystem.getFlyoverElevation);
+        drone.updateCamera(camera, dt);
+      } else {
+        car.update(dt, streamer.activeColliders, mapUI.isOpen, landmarkSystem.getFlyoverElevation);
+        car.updateCamera(camera, dt);
+      }
+
+      const activePos = vehicleMode === 'drone' ? drone.position : car.position;
+      const activeHeading = vehicleMode === 'drone' ? drone.heading : car.heading;
+      const activeSpeed = vehicleMode === 'drone' ? drone.speed : car.speed;
+
+      streamer.update(activePos.x, activePos.z);
       if (!mapUI.isOpen) {
         traffic.update(dt, landmarkSystem.getFlyoverElevation);
       }
 
-      // Keep directional sun shadow frustum centered around the player car
+      // Keep directional sun shadow frustum centered around active vehicle
       sunLight.position.set(
-        car.position.x + sunOffset[0],
+        activePos.x + sunOffset[0],
         sunOffset[1],
-        car.position.z + sunOffset[2]
+        activePos.z + sunOffset[2]
       );
-      sunLight.target.position.set(car.position.x, 0, car.position.z);
+      sunLight.target.position.set(activePos.x, 0, activePos.z);
 
       // Subtle animated water ripples on Raja Jhir Dighi & Bijoy Singh Dighi
       urbanMats.waterNormalMap.offset.x += dt * 0.03;
       urbanMats.waterNormalMap.offset.y += dt * 0.02;
 
       // Update HUD
-      const kmh = Math.round(Math.abs(car.speed) * 3.6);
+      const kmh = Math.round(Math.abs(activeSpeed) * 3.6);
       speedEl.textContent = String(kmh);
+      if (vehicleMode === 'drone') {
+        altReadout.textContent = `• ALT ${Math.round(drone.position.y)}M`;
+      }
       statsEl.textContent = `Tiles: ${streamer.loadedCount} • FPS: ${currentFps}`;
 
       const { lat, lon } = unproject(
-        car.position.x,
-        car.position.z,
+        activePos.x,
+        activePos.z,
         overview.origin.lat,
         overview.origin.lon
       );
       coordsEl.textContent = `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
 
-      const nearest = mapUI.getNearestLandmark(car.position.x, car.position.z);
+      const nearest = mapUI.getNearestLandmark(activePos.x, activePos.z);
       if (nearest) {
         districtNameEl.textContent = `${nearest.name} • FENI SADAR`;
       }
 
-      mapUI.drawRadar(car.position.x, car.position.z, car.heading);
+      mapUI.drawRadar(activePos.x, activePos.z, activeHeading);
       if (mapUI.isOpen) {
-        mapUI.drawFullMap(car.position.x, car.position.z);
+        mapUI.drawFullMap(activePos.x, activePos.z);
       }
 
       renderer.render(scene, camera);
