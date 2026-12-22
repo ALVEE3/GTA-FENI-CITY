@@ -114,31 +114,31 @@ export function buildFeniHeroLandmarks(landmarks: Landmark[]): LandmarkSystem {
     group.add(flyover);
   }
 
-  // 2. DOEL CHATTAR / ZERO POINT ROUNDABOUT (Trunk Road Heart of Feni)
+  // 2. DOEL CHATTAR / ZERO POINT ROUNDABOUT (compact island beside Trunk Road intersection)
   const trunk = byId.get('trunk-road');
   if (trunk) {
     const chattar = new THREE.Group();
-    chattar.position.set(trunk.x, 0, trunk.z);
+    chattar.position.set(trunk.x + 12, 0, trunk.z + 8);
 
-    const island = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.8, 0.6, 20), mats.sidewalk);
-    island.position.y = 0.3;
+    const island = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 0.55, 20), mats.sidewalk);
+    island.position.y = 0.28;
     chattar.add(island);
 
-    const garden = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 5.8, 0.72, 16), mats.parkGrass);
-    garden.position.y = 0.36;
+    const garden = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.65, 16), mats.parkGrass);
+    garden.position.y = 0.32;
     chattar.add(garden);
 
     // Sculpted white central monument column with glowing crown
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.2, 2.2, 8), mats.mosqueWall);
-    pedestal.position.y = 1.6;
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.6, 2.0, 8), mats.mosqueWall);
+    pedestal.position.y = 1.4;
     chattar.add(pedestal);
 
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.2, 6), mats.mosqueWall);
-    spire.position.y = 5.8;
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.85, 5.4, 6), mats.mosqueWall);
+    spire.position.y = 5.1;
     chattar.add(spire);
 
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), mats.lampBulb);
-    orb.position.y = 9.2;
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), mats.lampBulb);
+    orb.position.y = 8.1;
     chattar.add(orb);
 
     group.add(chattar);

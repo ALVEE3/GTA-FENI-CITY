@@ -4,13 +4,107 @@ import { getUrbanMaterials } from './textures';
 import type { BuildingCollider, RoadClass, TileData, Vec2 } from './types';
 
 const ROAD_WIDTH: Record<RoadClass, { width: number; y: number; sidewalk: number }> = {
-  highway: { width: 17, y: 0.14, sidewalk: 2.2 },
-  primary: { width: 12.5, y: 0.12, sidewalk: 2.0 },
-  secondary: { width: 9.2, y: 0.1, sidewalk: 1.6 },
-  tertiary: { width: 7.2, y: 0.08, sidewalk: 1.2 },
-  residential: { width: 5.4, y: 0.06, sidewalk: 0 },
-  service: { width: 4.0, y: 0.05, sidewalk: 0 },
+  highway: { width: 15.0, y: 0.14, sidewalk: 1.8 },
+  primary: { width: 10.5, y: 0.12, sidewalk: 1.5 },
+  secondary: { width: 8.0, y: 0.1, sidewalk: 1.2 },
+  tertiary: { width: 6.2, y: 0.08, sidewalk: 0.9 },
+  residential: { width: 4.6, y: 0.06, sidewalk: 0 },
+  service: { width: 3.6, y: 0.05, sidewalk: 0 },
 };
+
+function pointToSegmentDistSq(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 0.0001) return (px - ax) ** 2 + (pz - az) ** 2;
+  let t = ((px - ax) * dx + (pz - az) * dz) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const cx = ax + t * dx;
+  const cz = az + t * dz;
+  return (px - cx) ** 2 + (pz - cz) ** 2;
+}
+
+interface RoadClearanceSegment {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  clearSq: number;
+}
+
+function buildRoadClearanceSegments(data: TileData): RoadClearanceSegment[] {
+  const segs: RoadClearanceSegment[] = [];
+
+  const pushPath = (points: Vec2[], halfClearance: number) => {
+    const clearSq = halfClearance * halfClearance;
+    for (let i = 0; i < points.length - 1; i++) {
+      const [ax, az] = points[i];
+      const [bx, bz] = points[i + 1];
+      segs.push({
+        ax,
+        az,
+        bx,
+        bz,
+        minX: Math.min(ax, bx) - halfClearance,
+        maxX: Math.max(ax, bx) + halfClearance,
+        minZ: Math.min(az, bz) - halfClearance,
+        maxZ: Math.max(az, bz) + halfClearance,
+        clearSq,
+      });
+    }
+  };
+
+  for (const r of data.roads) {
+    if (r.b === 1) continue; // Elevated flyovers pass over ground level
+    const spec = ROAD_WIDTH[r.c] || ROAD_WIDTH.residential;
+    // Keep the entire drivable road surface + 0.6m margin clear of buildings
+    pushPath(r.p, spec.width * 0.5 + 0.6);
+  }
+  for (const rail of data.rails) {
+    pushPath(rail.p, 3.0);
+  }
+  return segs;
+}
+
+function pointEncroachesRoad(px: number, pz: number, segs: RoadClearanceSegment[]): boolean {
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (px < s.minX || px > s.maxX || pz < s.minZ || pz > s.maxZ) continue;
+    if (pointToSegmentDistSq(px, pz, s.ax, s.az, s.bx, s.bz) < s.clearSq) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildingEncroachesRoad(
+  poly: Vec2[],
+  cx: number,
+  cz: number,
+  segs: RoadClearanceSegment[]
+): boolean {
+  if (pointEncroachesRoad(cx, cz, segs)) return true;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, z0] = poly[i];
+    if (pointEncroachesRoad(x0, z0, segs)) return true;
+    const [x1, z1] = poly[(i + 1) % poly.length];
+    // Also check edge midpoint so long facades never bridge across a street
+    if (pointEncroachesRoad((x0 + x1) * 0.5, (z0 + z1) * 0.5, segs)) return true;
+  }
+  return false;
+}
 
 function hash2D(x: number, z: number): number {
   const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
@@ -315,6 +409,9 @@ export function buildTileMesh(data: TileData): BuiltTile {
   }
 
   // 5. Realistic Textured Bangladeshi Buildings from real OSM footprints
+  // Precompute road/rail clearance corridors so no building ever blocks a drivable road
+  const roadSegs = buildRoadClearanceSegments(data);
+
   for (const b of data.buildings) {
     if (b.p.length < 3) continue;
 
@@ -327,6 +424,10 @@ export function buildTileMesh(data: TileData): BuiltTile {
     }
     const cx = (minX + maxX) * 0.5;
     const cz = (minZ + maxZ) * 0.5;
+
+    // Skip any building footprint overlapping a drivable road or railway
+    if (buildingEncroachesRoad(b.p, cx, cz, roadSegs)) continue;
+
     const seed = hash2D(cx, cz);
 
     const levels =
@@ -373,15 +474,16 @@ export function buildTileMesh(data: TileData): BuiltTile {
         }
       }
 
-      colliders.push({ minX, maxX, minZ, maxZ });
+      colliders.push({ minX, maxX, minZ, maxZ, poly: b.p });
     } catch {
       // Skip malformed OSM polygons
     }
   }
 
-  // 6. Layered trees in parks and around ponds
+  // 6. Layered trees in parks and around ponds (never on roads)
   let treeCount = 0;
   const addTree = (tx: number, tz: number) => {
+    if (pointEncroachesRoad(tx, tz, roadSegs)) return;
     const trunk = normalizeForMerge(new THREE.CylinderGeometry(0.22, 0.36, 3.8, 6));
     trunk.translate(tx, 1.9, tz);
     buckets.treeTrunk.push(trunk);

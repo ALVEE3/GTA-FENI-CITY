@@ -1,5 +1,35 @@
 import * as THREE from 'three';
-import type { BuildingCollider } from '../map/types';
+import type { BuildingCollider, Vec2 } from '../map/types';
+
+function pointInPolygon(px: number, pz: number, poly: Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], zi = poly[i][1];
+    const xj = poly[j][0], zj = poly[j][1];
+    const intersect = zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function circleIntersectsPolygon(px: number, pz: number, radius: number, poly: Vec2[]): boolean {
+  if (pointInPolygon(px, pz, poly)) return true;
+  const rSq = radius * radius;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, az] = poly[i];
+    const [bx, bz] = poly[(i + 1) % poly.length];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const lenSq = dx * dx + dz * dz;
+    let t = lenSq > 1e-6 ? ((px - ax) * dx + (pz - az) * dz) / lenSq : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const cx = ax + t * dx;
+    const cz = az + t * dz;
+    if ((px - cx) ** 2 + (pz - cz) ** 2 < rSq) return true;
+  }
+  return false;
+}
 
 export type CameraMode = 'chase' | 'far' | 'top';
 
@@ -170,9 +200,10 @@ export class CarController {
       const nextX = this.position.x + vx * dt;
       const nextZ = this.position.z + vz * dt;
 
-      // Simple AABB building collision response (skip ground colliders when elevated on Mohipal Flyover)
+      // Exact polygon building collision (AABB broadphase -> exact polygon narrowphase)
+      // Prevents diagonal buildings from having invisible corners sticking into roads!
       const nextY = getElevation(nextX, nextZ) + 0.16;
-      const carRadius = 1.6;
+      const carRadius = 1.35;
       let hit = false;
       if (nextY < 2.2) {
         for (let i = 0; i < colliders.length; i++) {
@@ -183,8 +214,10 @@ export class CarController {
             nextZ + carRadius > c.minZ &&
             nextZ - carRadius < c.maxZ
           ) {
-            hit = true;
-            break;
+            if (circleIntersectsPolygon(nextX, nextZ, carRadius, c.poly)) {
+              hit = true;
+              break;
+            }
           }
         }
       }

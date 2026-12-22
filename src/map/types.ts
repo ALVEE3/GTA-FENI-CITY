@@ -73,4 +73,5 @@ export interface BuildingCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
+  poly: Vec2[];
 }
