@@ -1,12 +1,13 @@
 import './style.css';
 import * as THREE from 'three';
 import { unproject } from './map/projection';
+import { getUrbanMaterials } from './map/textures';
 import type { MapOverview, TileIndex } from './map/types';
 import { WorldStreamer } from './map/worldStreamer';
 import { CarController } from './player/carController';
 import { MapUI } from './ui/mapUI';
 
-type TimePreset = 'sunset' | 'day' | 'night';
+type TimePreset = 'day' | 'sunset' | 'night';
 
 const TIME_PRESETS: Record<
   TimePreset,
@@ -19,41 +20,41 @@ const TIME_PRESETS: Record<
     hemiSky: number;
     hemiGround: number;
     hemiIntensity: number;
-    sunPos: [number, number, number];
+    sunOffset: [number, number, number];
   }
 > = {
-  sunset: {
-    label: 'VICE SUNSET',
-    sky: 0xff8a65,
-    fog: 0xf08c78,
-    sunColor: 0xffb74d,
-    sunIntensity: 1.5,
-    hemiSky: 0xffab91,
-    hemiGround: 0x3b2d4d,
-    hemiIntensity: 0.75,
-    sunPos: [-220, 110, 140],
-  },
   day: {
-    label: 'FENI DAY',
-    sky: 0x74b9ff,
-    fog: 0xa4d4ff,
-    sunColor: 0xfff8e7,
-    sunIntensity: 1.4,
-    hemiSky: 0xdff6ff,
-    hemiGround: 0x456b4d,
-    hemiIntensity: 0.85,
-    sunPos: [160, 260, 120],
+    label: 'FENI DAYLIGHT',
+    sky: 0x8ec5ea,
+    fog: 0xb7d5e8,
+    sunColor: 0xfff4df,
+    sunIntensity: 2.3,
+    hemiSky: 0xd9efff,
+    hemiGround: 0x5c6654,
+    hemiIntensity: 0.9,
+    sunOffset: [110, 175, 95],
+  },
+  sunset: {
+    label: 'GOLDEN HOUR',
+    sky: 0xe68a65,
+    fog: 0xd99277,
+    sunColor: 0xffb366,
+    sunIntensity: 2.1,
+    hemiSky: 0xffbfa3,
+    hemiGround: 0x453b47,
+    hemiIntensity: 0.72,
+    sunOffset: [-170, 72, 110],
   },
   night: {
-    label: 'NEON NIGHT',
-    sky: 0x101428,
-    fog: 0x151a33,
-    sunColor: 0x748ffc,
+    label: 'FENI NIGHT',
+    sky: 0x0c1122,
+    fog: 0x10162b,
+    sunColor: 0x7b96db,
     sunIntensity: 0.55,
-    hemiSky: 0x364fc7,
-    hemiGround: 0x120d1d,
-    hemiIntensity: 0.5,
-    sunPos: [100, 180, -140],
+    hemiSky: 0x263866,
+    hemiGround: 0x11131a,
+    hemiIntensity: 0.45,
+    sunOffset: [90, 140, -110],
   },
 };
 
@@ -65,7 +66,11 @@ async function bootstrap(): Promise<void> {
   const baseUrl = import.meta.env.BASE_URL;
 
   try {
-    loadingBar.style.width = '35%';
+    loadingBar.style.width = '30%';
+    loadingStatus.textContent = 'Generating realistic urban PBR textures...';
+    const urbanMats = getUrbanMaterials();
+
+    loadingBar.style.width = '55%';
     loadingStatus.textContent = 'Loading Feni Sadar Upazila street network...';
 
     const [overviewRes, indexRes] = await Promise.all([
@@ -80,10 +85,10 @@ async function bootstrap(): Promise<void> {
     const overview: MapOverview = await overviewRes.json();
     const tileIndex: TileIndex = await indexRes.json();
 
-    loadingBar.style.width = '75%';
-    loadingStatus.textContent = `Initializing 3D world (${tileIndex.tiles.length} streaming tiles)...`;
+    loadingBar.style.width = '82%';
+    loadingStatus.textContent = `Initializing textured 3D world (${tileIndex.tiles.length} streaming tiles)...`;
 
-    // Three.js Scene & Renderer
+    // Three.js Scene & Physically-Based Renderer
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
       62,
@@ -95,15 +100,29 @@ async function bootstrap(): Promise<void> {
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = false; // Crisp GTA San Andreas low-poly 60fps
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     document.getElementById('app')!.appendChild(renderer.domElement);
 
-    // Lighting
-    const hemiLight = new THREE.HemisphereLight(0xffab91, 0x3b2d4d, 0.75);
+    // Realistic Outdoor Sun + Sky Hemisphere Lighting
+    const hemiLight = new THREE.HemisphereLight(0xd9efff, 0x5c6654, 0.9);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffb74d, 1.5);
+    const sunLight = new THREE.DirectionalLight(0xfff4df, 2.3);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 520;
+    const shadowBound = 140;
+    sunLight.shadow.camera.left = -shadowBound;
+    sunLight.shadow.camera.right = shadowBound;
+    sunLight.shadow.camera.top = shadowBound;
+    sunLight.shadow.camera.bottom = -shadowBound;
+    sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
+    scene.add(sunLight.target);
 
     // World Streamer
     const streamer = new WorldStreamer(scene, overview, tileIndex, baseUrl);
@@ -113,29 +132,32 @@ async function bootstrap(): Promise<void> {
     const car = new CarController(spawn.x, spawn.z);
     scene.add(car.group);
 
-    // Apply initial Vice Sunset mood
-    let currentTime: TimePreset = 'sunset';
+    let currentTime: TimePreset = 'day';
+    let sunOffset: [number, number, number] = TIME_PRESETS.day.sunOffset;
     const timePill = document.getElementById('time-pill')!;
+
     const applyTimePreset = (preset: TimePreset) => {
       currentTime = preset;
       const cfg = TIME_PRESETS[preset];
+      sunOffset = cfg.sunOffset;
       scene.background = new THREE.Color(cfg.sky);
-      scene.fog = new THREE.Fog(cfg.fog, 280, 1250);
+      scene.fog = new THREE.Fog(cfg.fog, 260, 1200);
       sunLight.color.setHex(cfg.sunColor);
       sunLight.intensity = cfg.sunIntensity;
-      sunLight.position.set(...cfg.sunPos);
       hemiLight.color.setHex(cfg.hemiSky);
       hemiLight.groundColor.setHex(cfg.hemiGround);
       hemiLight.intensity = cfg.hemiIntensity;
-      car.setNightMode(preset === 'night');
+      const isNight = preset === 'night';
+      car.setNightMode(isNight);
+      urbanMats.setNightMode(isNight);
       timePill.textContent = cfg.label;
     };
-    applyTimePreset('sunset');
+    applyTimePreset('day');
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyT') {
         const next: TimePreset =
-          currentTime === 'sunset' ? 'day' : currentTime === 'day' ? 'night' : 'sunset';
+          currentTime === 'day' ? 'sunset' : currentTime === 'sunset' ? 'night' : 'day';
         applyTimePreset(next);
       } else if (e.code === 'KeyR') {
         car.teleport(spawn.x, spawn.z);
@@ -153,7 +175,6 @@ async function bootstrap(): Promise<void> {
       districtNameEl.textContent = label.toUpperCase();
     });
 
-    // Trigger initial tile load
     streamer.update(car.position.x, car.position.z);
 
     loadingBar.style.width = '100%';
@@ -190,6 +211,18 @@ async function bootstrap(): Promise<void> {
       car.update(dt, streamer.activeColliders, mapUI.isOpen);
       car.updateCamera(camera, dt);
       streamer.update(car.position.x, car.position.z);
+
+      // Keep directional sun shadow frustum centered around the player car
+      sunLight.position.set(
+        car.position.x + sunOffset[0],
+        sunOffset[1],
+        car.position.z + sunOffset[2]
+      );
+      sunLight.target.position.set(car.position.x, 0, car.position.z);
+
+      // Subtle animated water ripples on Raja Jhir Dighi & Bijoy Singh Dighi
+      urbanMats.waterNormalMap.offset.x += dt * 0.03;
+      urbanMats.waterNormalMap.offset.y += dt * 0.02;
 
       // Update HUD
       const kmh = Math.round(Math.abs(car.speed) * 3.6);

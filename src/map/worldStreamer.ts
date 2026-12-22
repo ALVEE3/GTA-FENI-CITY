@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getUrbanMaterials } from './textures';
 import { buildTileMesh, type BuiltTile } from './tileBuilder';
 import type { BuildingCollider, MapOverview, TileData, TileIndex } from './types';
 
@@ -24,19 +25,15 @@ export class WorldStreamer {
   }
 
   private buildBaseWorld(overview: MapOverview): void {
-    // Lush Feni Sadar Upazila countryside ground plane (24km x 24km)
+    const mats = getUrbanMaterials();
+
+    // Realistic textured Bengal terrain / paddy-field ground plane (24km x 24km)
     const groundGeo = new THREE.PlaneGeometry(24000, 24000);
     groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshLambertMaterial({ color: 0x3b6e4c });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
+    const ground = new THREE.Mesh(groundGeo, mats.groundTerrain);
     ground.receiveShadow = true;
     ground.position.y = 0;
     this.scene.add(ground);
-
-    // Subtle paddy-field / urban grid lines for ground speed sensation
-    const grid = new THREE.GridHelper(20000, 200, 0x2f5a3e, 0x356445);
-    grid.position.y = 0.01;
-    this.scene.add(grid);
 
     // Draw Feni Sadar Upazila outer border glowing line
     if (overview.boundary.length > 0) {
@@ -48,18 +45,18 @@ export class WorldStreamer {
       }
     }
 
-    // Floating GTA-style landmark beacons so iconic Feni spots are visible from afar
-    const beaconGeo = new THREE.CylinderGeometry(0.4, 2.2, 34, 6, 1, true);
+    // Subtle GTA landmark beacons
+    const beaconGeo = new THREE.CylinderGeometry(0.35, 1.8, 30, 8, 1, true);
     const beaconMat = new THREE.MeshBasicMaterial({
       color: 0xffb142,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.16,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     for (const lm of overview.landmarks) {
       const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-      beacon.position.set(lm.x, 17, lm.z);
+      beacon.position.set(lm.x, 15, lm.z);
       this.scene.add(beacon);
     }
   }

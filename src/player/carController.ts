@@ -13,14 +13,15 @@ export class CarController {
   private keys = new Set<string>();
   private wheels: THREE.Mesh[] = [];
   private brakeLightsMat: THREE.MeshBasicMaterial;
-  private underglowLight: THREE.PointLight;
+  private headlightBeam: THREE.SpotLight;
+  private headlightTarget = new THREE.Object3D();
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
 
   constructor(startX: number, startZ: number) {
     this.position.set(startX, 0.16, startZ);
     this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0x660000 });
-    this.underglowLight = new THREE.PointLight(0xff4791, 0, 10);
+    this.headlightBeam = new THREE.SpotLight(0xfff1c9, 0, 55, Math.PI / 5, 0.55, 1.2);
     this.buildCarMesh();
     this.group.position.copy(this.position);
 
@@ -37,14 +38,21 @@ export class CarController {
   }
 
   private buildCarMesh(): void {
-    // Low-poly GTA Vice City / San Andreas street coupe
-    const bodyMat = new THREE.MeshLambertMaterial({ color: 0xff477e, flatShading: true });
-    const trimMat = new THREE.MeshLambertMaterial({ color: 0x1e272e, flatShading: true });
-    const glassMat = new THREE.MeshPhongMaterial({
-      color: 0x1b263b,
-      specular: 0x99ccff,
-      shininess: 90,
-      flatShading: true,
+    // Realistic urban metallic street sedan
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xc0392b,
+      metalness: 0.62,
+      roughness: 0.24,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x1e242b,
+      roughness: 0.75,
+      metalness: 0.2,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x16222f,
+      roughness: 0.1,
+      metalness: 0.85,
     });
     const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
 
@@ -97,13 +105,16 @@ export class CarController {
       this.wheels.push(wheel);
     }
 
-    // Night neon underglow
-    this.underglowLight.position.set(0, 0.3, 0);
-    this.group.add(this.underglowLight);
+    // Forward headlight beam for night driving
+    this.headlightBeam.position.set(0, 0.85, -2.0);
+    this.headlightTarget.position.set(0, 0.2, -26);
+    this.group.add(this.headlightBeam);
+    this.group.add(this.headlightTarget);
+    this.headlightBeam.target = this.headlightTarget;
   }
 
   public setNightMode(isNight: boolean): void {
-    this.underglowLight.intensity = isNight ? 3.5 : 0;
+    this.headlightBeam.intensity = isNight ? 45 : 0;
   }
 
   public teleport(x: number, z: number): void {
