@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GTA FENI CITY — Feni Sadar Upazila 3D Open World</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-screen">
+      <div class="loading-card">
+        <div class="logo-badge">GRAND THEFT AUTO</div>
+        <h1>FENI CITY</h1>
+        <p class="subtitle">Feni Sadar Upazila • 1:1 Real Map Open World</p>
+        <div class="loading-bar-wrap">
+          <div id="loading-bar" class="loading-bar"></div>
+        </div>
+        <div id="loading-status" class="loading-status">Loading Feni Sadar Upazila map data...</div>
+      </div>
+    </div>
+
+    <!-- GTA HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-top-left">
+        <div class="district-banner">
+          <span class="district-label">LOCATION</span>
+          <span id="district-name" class="district-value">TRUNK ROAD • FENI SADAR</span>
+        </div>
+        <div id="coords-display" class="coords-display">23.0100° N, 91.3992° E</div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="time-pill" id="time-pill">SUNSET</div>
+        <div class="speed-card">
+          <span id="speed-value">0</span>
+          <span class="speed-unit">KM/H</span>
+        </div>
+        <div class="stats-mini" id="stats-mini">Tiles: 0 • FPS: 60</div>
+      </div>
+
+      <!-- Rotating GTA Radar -->
+      <div class="radar-wrap" id="radar-wrap" title="Click or press M for Full Feni Sadar Map">
+        <canvas id="minimap-canvas" width="210" height="210"></canvas>
+        <div class="radar-north" id="radar-north">N</div>
+        <div class="radar-hint">M — FULL MAP</div>
+      </div>
+
+      <!-- Controls Bar -->
+      <div class="controls-bar">
+        <span><b>WASD / ↑↓←→</b> Drive</span>
+        <span><b>SPACE</b> Drift</span>
+        <span><b>SHIFT</b> Nitro</span>
+        <span><b>C</b> Camera</span>
+        <span><b>T</b> Time</span>
+        <span><b>M</b> Upazila Map</span>
+        <span><b>R</b> Reset Car</span>
+      </div>
+    </div>
+
+    <!-- Full-Screen Interactive Feni Sadar Upazila Map -->
+    <div id="fullmap-modal" class="hidden">
+      <div class="fullmap-header">
+        <div>
+          <h2>FENI SADAR UPAZILA — SATELLITE / ROAD MAP</h2>
+          <p>Click any landmark or point on the map to fast-travel there</p>
+        </div>
+        <button id="close-fullmap" class="btn-close">CLOSE [M / ESC]</button>
+      </div>
+      <div class="fullmap-body">
+        <canvas id="fullmap-canvas"></canvas>
+        <aside class="landmark-sidebar">
+          <h3>FAST TRAVEL LANDMARKS</h3>
+          <div id="landmark-list" class="landmark-list"></div>
+          <div class="map-legend">
+            <div><span class="dot dot-highway"></span> N1 Highway / Mohipal Flyover</div>
+            <div><span class="dot dot-primary"></span> Primary Roads (Trunk / SSK)</div>
+            <div><span class="dot dot-road"></span> Local Streets &amp; Unions</div>
+            <div><span class="dot dot-rail"></span> Bangladesh Railway</div>
+            <div><span class="dot dot-water"></span> Dighi / Lakes / Rivers</div>
+            <div><span class="dot dot-border"></span> Feni Sadar Upazila Border</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
