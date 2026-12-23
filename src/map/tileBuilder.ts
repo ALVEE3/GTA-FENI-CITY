@@ -307,15 +307,26 @@ export function buildTileMesh(data: TileData): BuiltTile {
     lampBulb: [] as THREE.BufferGeometry[],
     waterTankBlue: [] as THREE.BufferGeometry[],
     parkGrass: [] as THREE.BufferGeometry[],
+    stadiumTurf: [] as THREE.BufferGeometry[],
     water: [] as THREE.BufferGeometry[],
     treeFoliage: [] as THREE.BufferGeometry[],
     treeTrunk: [] as THREE.BufferGeometry[],
   };
 
-  // 1. Parks & Open Green Spaces
+  // 1. Parks, Pitches, Woods & Open Green Shapes
   for (const park of data.parks) {
-    const geo = createWorldUVPolygon(park.p, 0.03, 18);
-    if (geo) buckets.parkGrass.push(geo);
+    const geo = createWorldUVPolygon(park.p, park.k === 'pitch' ? 0.04 : 0.03, 18);
+    if (!geo) continue;
+    if (park.k === 'pitch') buckets.stadiumTurf.push(geo);
+    else buckets.parkGrass.push(geo);
+  }
+
+  // 1b. Parking Lots & Paved Plazas
+  if (data.parking) {
+    for (const lot of data.parking) {
+      const geo = createWorldUVPolygon(lot, 0.04, 8);
+      if (geo) buckets.sidewalk.push(geo);
+    }
   }
 
   // 2. Ponds, Dighis & Rivers with Concrete/Stone Perimeter Embankments
@@ -480,28 +491,72 @@ export function buildTileMesh(data: TileData): BuiltTile {
     }
   }
 
-  // 6. Layered trees in parks and around ponds (never on roads)
+  // 6. Real OSM Trees, Tree Rows, Woods, Compound Walls & Street Lamps
   let treeCount = 0;
-  const addTree = (tx: number, tz: number) => {
+  const addTree = (tx: number, tz: number, scale = 1.0) => {
     if (pointEncroachesRoad(tx, tz, roadSegs)) return;
-    const trunk = normalizeForMerge(new THREE.CylinderGeometry(0.22, 0.36, 3.8, 6));
-    trunk.translate(tx, 1.9, tz);
+    const h = 3.8 * scale;
+    const trunk = normalizeForMerge(new THREE.CylinderGeometry(0.22 * scale, 0.36 * scale, h, 6));
+    trunk.translate(tx, h * 0.5, tz);
     buckets.treeTrunk.push(trunk);
 
-    const crown1 = normalizeForMerge(new THREE.DodecahedronGeometry(2.4, 1));
-    crown1.translate(tx, 4.6, tz);
+    const crown1 = normalizeForMerge(new THREE.DodecahedronGeometry(2.35 * scale, 1));
+    crown1.translate(tx, h + 0.9 * scale, tz);
     buckets.treeFoliage.push(crown1);
     treeCount++;
   };
 
+  if (data.trees) {
+    for (const [tx, tz] of data.trees) {
+      if (treeCount >= 90) break;
+      const s = 0.82 + hash2D(tx, tz) * 0.42;
+      addTree(tx, tz, s);
+    }
+  }
+
   for (const park of data.parks) {
-    if (treeCount > 28 || park.p.length < 3) break;
-    addTree(park.p[0][0], park.p[0][1]);
-    if (park.p.length > 4) addTree(park.p[2][0], park.p[2][1]);
+    if (treeCount >= 110 || park.p.length < 3) break;
+    if (park.k === 'wood') {
+      for (let i = 0; i < park.p.length && treeCount < 110; i += 2) {
+        addTree(park.p[i][0], park.p[i][1], 1.05);
+      }
+    } else if (park.k !== 'pitch') {
+      addTree(park.p[0][0], park.p[0][1]);
+      if (park.p.length > 4) addTree(park.p[2][0], park.p[2][1]);
+    }
   }
   for (const w of data.water) {
-    if (treeCount > 36 || w.p.length < 5) break;
+    if (treeCount >= 120 || w.p.length < 5) break;
     addTree(w.p[0][0] + 2.5, w.p[0][1] + 2.5);
+  }
+
+  // Compound walls, fences & pond ghats/piers
+  if (data.barriers) {
+    for (const line of data.barriers) {
+      for (let i = 0; i < line.length - 1; i++) {
+        const [x0, z0] = line[i];
+        const [x1, z1] = line[i + 1];
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        if (len < 0.6 || len > 180) continue;
+        const wall = normalizeForMerge(new THREE.BoxGeometry(len, 1.5, 0.35));
+        wall.rotateY(-Math.atan2(z1 - z0, x1 - x0));
+        wall.translate((x0 + x1) * 0.5, 0.75, (z0 + z1) * 0.5);
+        buckets.concreteDetail.push(wall);
+      }
+    }
+  }
+
+  // Real OSM street lamps
+  if (data.lamps) {
+    for (const [lx, lz] of data.lamps.slice(0, 24)) {
+      const pole = normalizeForMerge(new THREE.CylinderGeometry(0.1, 0.14, 6.8, 6));
+      pole.translate(lx, 3.4, lz);
+      buckets.darkMetal.push(pole);
+
+      const bulb = normalizeForMerge(new THREE.BoxGeometry(0.6, 0.2, 0.35));
+      bulb.translate(lx, 6.8, lz);
+      buckets.lampBulb.push(bulb);
+    }
   }
 
   const createdGeos: THREE.BufferGeometry[] = [];
@@ -524,6 +579,7 @@ export function buildTileMesh(data: TileData): BuiltTile {
   };
 
   flushBucket(buckets.parkGrass, mats.parkGrass, false, true);
+  flushBucket(buckets.stadiumTurf, mats.stadiumTurf, false, true);
   flushBucket(buckets.water, mats.water, false, true);
   flushBucket(buckets.pondBank, mats.pondBank, false, true);
   flushBucket(buckets.sidewalk, mats.sidewalk, false, true);

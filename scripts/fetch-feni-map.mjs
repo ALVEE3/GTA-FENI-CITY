@@ -123,8 +123,55 @@ function getRoadClass(tags = {}) {
   if (h === 'secondary' || h === 'secondary_link') return 'secondary';
   if (h === 'tertiary' || h === 'tertiary_link') return 'tertiary';
   if (h === 'residential' || h === 'unclassified' || h === 'living_street') return 'residential';
-  if (h === 'service' || h === 'track') return 'service';
+  if (h === 'service' || h === 'track' || h === 'pedestrian') return 'service';
   return null;
+}
+
+function getWaterwayWidth(waterway) {
+  if (waterway === 'river') return 14;
+  if (waterway === 'canal') return 7;
+  if (waterway === 'stream') return 4;
+  return 2.5; // drain, ditch
+}
+
+function extractRelationOuterRings(el) {
+  if (!Array.isArray(el.members)) return [];
+  const outerMembers = el.members.filter(
+    (m) => m.type === 'way' && Array.isArray(m.geometry) && m.geometry.length >= 3 && (m.role === 'outer' || !m.role)
+  );
+  if (outerMembers.length === 0) return [];
+  const closed = [];
+  const open = [];
+  for (const m of outerMembers) {
+    const coords = m.geometry.map((p) => project(p.lat, p.lon));
+    if (isClosedRing(coords)) {
+      closed.push(coords);
+    } else {
+      open.push(m);
+    }
+  }
+  if (open.length > 0) {
+    for (const stitched of stitchBoundaryWays(open)) {
+      if (stitched.length >= 4) closed.push(stitched);
+    }
+  }
+  return closed;
+}
+
+function sampleLinePoints(coords, stepMeters = 14) {
+  const pts = [];
+  for (let i = 0; i < coords.length - 1; i++) {
+    const [x0, z0] = coords[i];
+    const [x1, z1] = coords[i + 1];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const steps = Math.max(1, Math.floor(len / stepMeters));
+    for (let s = 0; s <= steps; s++) {
+      if (i > 0 && s === 0) continue;
+      const t = s / steps;
+      pts.push([Number((x0 + (x1 - x0) * t).toFixed(1)), Number((z0 + (z1 - z0) * t).toFixed(1))]);
+    }
+  }
+  return pts;
 }
 
 function isClosedRing(coords) {
@@ -236,35 +283,59 @@ async function main() {
   // 1. Fetch Feni Sadar Upazila Boundary (via Nominatim polygon_geojson)
   const boundaryRings = await fetchUpazilaBoundaryFromNominatim();
 
-  // 2. Fetch Full Upazila Roads, Railways & Major Water
+  // 2. Fetch Full Upazila Roads, Railways, Ponds, Lakes, Rivers & Canals
   const upazilaQuery = `
     [out:json][timeout:90];
     (
-      way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](${bboxStr(UPAZILA_BBOX)});
+      way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|track|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](${bboxStr(UPAZILA_BBOX)});
       way["railway"~"^(rail|narrow_gauge)$"](${bboxStr(UPAZILA_BBOX)});
       way["natural"="water"](${bboxStr(UPAZILA_BBOX)});
-      way["waterway"~"^(river|canal)$"](${bboxStr(UPAZILA_BBOX)});
+      relation["natural"="water"](${bboxStr(UPAZILA_BBOX)});
+      way["water"](${bboxStr(UPAZILA_BBOX)});
+      way["landuse"~"^(reservoir|pond|basin)$"](${bboxStr(UPAZILA_BBOX)});
+      way["waterway"="riverbank"](${bboxStr(UPAZILA_BBOX)});
+      way["waterway"~"^(river|canal|stream|drain|ditch)$"](${bboxStr(UPAZILA_BBOX)});
     );
     out tags geom;
   `;
-  const upazilaData = await queryOverpass(upazilaQuery, 'Feni Sadar roads, rail & water');
+  const upazilaData = await queryOverpass(upazilaQuery, 'Feni Sadar roads, rail, ponds, rivers & canals');
 
-  // 3. Fetch High-Detail Feni City Core Buildings & Parks
+  // 3. Fetch High-Detail Feni City Core Buildings, Trees, Parks, Green Shapes & Urban Details
   const coreBuildingsQuery = `
     [out:json][timeout:90];
     (
       way["building"](${bboxStr(CORE_BBOX)});
-      way["leisure"~"^(park|pitch|stadium|garden)$"](${bboxStr(CORE_BBOX)});
+      relation["building"](${bboxStr(CORE_BBOX)});
+      way["leisure"~"^(park|pitch|stadium|garden|playground|recreation_ground)$"](${bboxStr(CORE_BBOX)});
+      way["landuse"~"^(forest|orchard|grass|meadow|village_green|cemetery)$"](${bboxStr(CORE_BBOX)});
+      way["natural"~"^(wood|scrub|grassland|wetland)$"](${bboxStr(CORE_BBOX)});
+      node["natural"="tree"](${bboxStr(CORE_BBOX)});
+      way["natural"="tree_row"](${bboxStr(CORE_BBOX)});
+      way["amenity"="parking"](${bboxStr(CORE_BBOX)});
+      way["barrier"~"^(wall|fence)$"](${bboxStr(CORE_BBOX)});
+      way["man_made"="pier"](${bboxStr(CORE_BBOX)});
+      node["highway"="street_lamp"](${bboxStr(CORE_BBOX)});
     );
     out tags geom;
   `;
-  const coreData = await queryOverpass(coreBuildingsQuery, 'Feni City Core buildings & parks');
+  const coreData = await queryOverpass(coreBuildingsQuery, 'Feni City Core buildings, trees, shapes & details');
 
   // Bucket features into 500m tiles + overview
   const tiles = new Map();
   const ensureTile = (key) => {
     if (!tiles.has(key)) {
-      tiles.set(key, { roads: [], rails: [], water: [], waterways: [], buildings: [], parks: [] });
+      tiles.set(key, {
+        roads: [],
+        rails: [],
+        water: [],
+        waterways: [],
+        buildings: [],
+        parks: [],
+        trees: [],
+        parking: [],
+        barriers: [],
+        lamps: [],
+      });
     }
     return tiles.get(key);
   };
@@ -274,9 +345,20 @@ async function main() {
   const overviewWater = [];
 
   for (const el of upazilaData.elements || []) {
+    const tags = el.tags || {};
+
+    if (el.type === 'relation' && tags.natural === 'water') {
+      for (const ring of extractRelationOuterRings(el)) {
+        const waterObj = { p: ring, n: tags.name || undefined };
+        if (ring.length >= 6) overviewWater.push(waterObj);
+        const k = getCenterTileKey(ring);
+        ensureTile(k).water.push(waterObj);
+      }
+      continue;
+    }
+
     if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) continue;
     const coords = el.geometry.map((p) => project(p.lat, p.lon));
-    const tags = el.tags || {};
 
     if (tags.highway) {
       const cls = getRoadClass(tags);
@@ -303,14 +385,20 @@ async function main() {
       for (const k of getTileKeysForCoords(coords)) {
         ensureTile(k).rails.push(railObj);
       }
-    } else if (tags.natural === 'water' && isClosedRing(coords)) {
+    } else if (
+      (tags.natural === 'water' ||
+        tags.water ||
+        tags.waterway === 'riverbank' ||
+        ['reservoir', 'pond', 'basin'].includes(tags.landuse)) &&
+      isClosedRing(coords)
+    ) {
       const waterObj = { p: coords, n: tags.name || undefined };
       // Keep bigger lakes/ponds in overview
       if (coords.length >= 6) overviewWater.push(waterObj);
       const k = getCenterTileKey(coords);
       ensureTile(k).water.push(waterObj);
-    } else if (tags.waterway) {
-      const wwObj = { p: coords, w: tags.waterway === 'river' ? 14 : 6 };
+    } else if (tags.waterway && tags.waterway !== 'riverbank') {
+      const wwObj = { p: coords, w: getWaterwayWidth(tags.waterway) };
       for (const k of getTileKeysForCoords(coords)) {
         ensureTile(k).waterways.push(wwObj);
       }
@@ -318,25 +406,104 @@ async function main() {
   }
 
   let buildingCount = 0;
+  let treeCount = 0;
+  let parkCount = 0;
+  let detailCount = 0;
+
+  const pushBuilding = (coords, tags) => {
+    const k = getCenterTileKey(coords);
+    const levels = Number(tags['building:levels']) || (tags.height ? Math.round(Number(tags.height) / 3.2) : 0);
+    const isMosque =
+      tags.amenity === 'place_of_worship' ||
+      tags.building === 'mosque' ||
+      /mosque|masjid/i.test(tags.name || '');
+    const isCommercial = [
+      'commercial',
+      'retail',
+      'office',
+      'hospital',
+      'school',
+      'college',
+      'university',
+      'public',
+      'civic',
+      'hotel',
+      'supermarket',
+      'warehouse',
+      'industrial',
+    ].includes(tags.building);
+    ensureTile(k).buildings.push({
+      p: coords.slice(0, -1), // open polygon ring saves bytes
+      l: levels || undefined,
+      t: isMosque ? 'mosque' : isCommercial ? 'comm' : 'res',
+    });
+    buildingCount++;
+  };
+
   for (const el of coreData.elements || []) {
-    if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 4) continue;
-    const coords = el.geometry.map((p) => project(p.lat, p.lon));
-    if (!isClosedRing(coords)) continue;
     const tags = el.tags || {};
+
+    if (el.type === 'node') {
+      if (typeof el.lat !== 'number' || typeof el.lon !== 'number') continue;
+      const pt = project(el.lat, el.lon);
+      const k = `${Math.floor(pt[0] / TILE_SIZE)}_${Math.floor(pt[1] / TILE_SIZE)}`;
+      if (tags.natural === 'tree') {
+        ensureTile(k).trees.push(pt);
+        treeCount++;
+      } else if (tags.highway === 'street_lamp') {
+        ensureTile(k).lamps.push(pt);
+        detailCount++;
+      }
+      continue;
+    }
+
+    if (el.type === 'relation' && tags.building) {
+      for (const ring of extractRelationOuterRings(el)) {
+        pushBuilding(ring, tags);
+      }
+      continue;
+    }
+
+    if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) continue;
+    const coords = el.geometry.map((p) => project(p.lat, p.lon));
+
+    if (tags.natural === 'tree_row') {
+      for (const pt of sampleLinePoints(coords, 12)) {
+        const k = `${Math.floor(pt[0] / TILE_SIZE)}_${Math.floor(pt[1] / TILE_SIZE)}`;
+        ensureTile(k).trees.push(pt);
+        treeCount++;
+      }
+      continue;
+    }
+
+    if (tags.barrier === 'wall' || tags.barrier === 'fence' || tags.man_made === 'pier') {
+      const k = getCenterTileKey(coords);
+      ensureTile(k).barriers.push(coords);
+      detailCount++;
+      continue;
+    }
+
+    if (coords.length < 4 || !isClosedRing(coords)) continue;
     const k = getCenterTileKey(coords);
 
     if (tags.building) {
-      const levels = Number(tags['building:levels']) || 0;
-      const isMosque = tags.amenity === 'place_of_worship' || tags.building === 'mosque' || /mosque|masjid/i.test(tags.name || '');
-      const isCommercial = ['commercial', 'retail', 'office', 'hospital', 'school', 'college', 'public'].includes(tags.building);
-      ensureTile(k).buildings.push({
-        p: coords.slice(0, -1), // open polygon ring saves bytes
-        l: levels || undefined,
-        t: isMosque ? 'mosque' : isCommercial ? 'comm' : 'res',
-      });
-      buildingCount++;
+      pushBuilding(coords, tags);
+    } else if (tags.amenity === 'parking') {
+      ensureTile(k).parking.push(coords.slice(0, -1));
+      detailCount++;
     } else if (tags.leisure) {
-      ensureTile(k).parks.push({ p: coords.slice(0, -1), n: tags.name || undefined });
+      const kind = tags.leisure === 'pitch' || tags.leisure === 'stadium' ? 'pitch' : 'park';
+      ensureTile(k).parks.push({ p: coords.slice(0, -1), n: tags.name || undefined, k: kind });
+      parkCount++;
+    } else if (tags.natural || tags.landuse) {
+      const isWood =
+        tags.natural === 'wood' || tags.landuse === 'forest' || tags.landuse === 'orchard';
+      ensureTile(k).parks.push({
+        p: coords.slice(0, -1),
+        n: tags.name || undefined,
+        k: isWood ? 'wood' : 'grass',
+      });
+      parkCount++;
     }
   }
 
@@ -369,9 +536,25 @@ async function main() {
       data.water.length +
       data.waterways.length +
       data.buildings.length +
-      data.parks.length;
+      data.parks.length +
+      data.trees.length +
+      data.parking.length +
+      data.barriers.length +
+      data.lamps.length;
     if (total === 0) continue;
-    await fs.writeFile(path.join(tilesDir, `${key}.json`), JSON.stringify(data));
+    const out = {
+      roads: data.roads,
+      rails: data.rails,
+      water: data.water,
+      waterways: data.waterways,
+      buildings: data.buildings,
+      parks: data.parks,
+    };
+    if (data.trees.length > 0) out.trees = data.trees;
+    if (data.parking.length > 0) out.parking = data.parking;
+    if (data.barriers.length > 0) out.barriers = data.barriers;
+    if (data.lamps.length > 0) out.lamps = data.lamps;
+    await fs.writeFile(path.join(tilesDir, `${key}.json`), JSON.stringify(out));
     tileIndex.push(key);
   }
 
@@ -397,6 +580,9 @@ async function main() {
   console.log(`  - Boundary rings: ${boundaryRings.length}`);
   console.log(`  - Overview major roads: ${overviewRoads.length}`);
   console.log(`  - Core buildings: ${buildingCount}`);
+  console.log(`  - Parks / woods / green shapes: ${parkCount}`);
+  console.log(`  - Real OSM trees & tree rows: ${treeCount}`);
+  console.log(`  - Urban details (parking, walls, lamps): ${detailCount}`);
   console.log(`  - Streaming 500m tiles: ${tileIndex.length}`);
 }
 

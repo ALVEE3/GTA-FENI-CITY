@@ -32,6 +32,7 @@ export interface BuildingFeature {
 export interface ParkFeature {
   p: Vec2[];
   n?: string;
+  k?: 'park' | 'pitch' | 'wood' | 'grass';
 }
 
 export interface TileData {
@@ -41,6 +42,10 @@ export interface TileData {
   waterways: WaterwayFeature[];
   buildings: BuildingFeature[];
   parks: ParkFeature[];
+  trees?: Vec2[];
+  parking?: Vec2[][];
+  barriers?: Vec2[][];
+  lamps?: Vec2[];
 }
 
 export interface TileIndex {
