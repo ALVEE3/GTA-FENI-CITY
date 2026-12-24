@@ -62,11 +62,15 @@ Individual steps can also be run directly:
 
 | Key | Action |
 | --- | --- |
-| `WASD` / Arrow Keys | Move (camera-relative) |
-| `Shift` | Sprint |
-| `Space` | Jump |
-| Click + Drag / Mouse | Orbit third-person camera (scroll to zoom) |
+| `WASD` / Arrow Keys | Move (on foot) / Fly (drone mode) |
+| `V` | Launch / dock aerial quadcopter drone |
+| `Shift` | Sprint / drone boost (`~151 km/h`) |
+| `Space` | Jump / drone ascend |
+| `Q` / `Ctrl` | Drone descend |
+| `C` | Cycle drone camera (`Chase` → `FPV` → `Top-Down`) |
+| Click + Drag / Mouse | Orbit camera (scroll to zoom on foot) |
 | `E` | Discover nearby verified landmark / POI |
+| `T` | Cycle time of day (`Daylight` → `Golden Hour` → `Night`) |
 | `M` | Toggle aligned Feni Sadar Upazila geographic map (double-click to relocate) |
 | `Esc` | Pause / close overlays |
 

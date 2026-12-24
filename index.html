@@ -51,9 +51,15 @@
       </div>
 
       <div class="hud-tr">
-        <div class="pill compact">
-          <span id="hud-discoveries">Discovered: 0</span>
+        <div class="hud-tr-pills">
+          <button id="hud-mode-btn" class="mode-btn" title="Click or press V to toggle Drone flight">
+            ON FOOT [V]
+          </button>
+          <div class="pill compact">
+            <span id="hud-discoveries">Discovered: 0</span>
+          </div>
         </div>
+        <div id="hud-drone-telemetry" class="stats-line hidden"></div>
         <div id="hud-stats" class="stats-line">--</div>
       </div>
 
@@ -67,8 +73,9 @@
         <div class="minimap-caption">M — WORLD MAP</div>
       </div>
 
-      <div class="controls-strip">
+      <div id="controls-strip" class="controls-strip">
         <span><b>WASD</b> Move</span>
+        <span><b>V</b> Drone</span>
         <span><b>Shift</b> Sprint</span>
         <span><b>Space</b> Jump</span>
         <span><b>Drag / Click</b> Camera</span>

@@ -18,6 +18,10 @@ export interface HudSnapshot {
   prompt: InteractionPrompt | null;
   nearestPlace: string;
   showDebug: boolean;
+  mode: 'foot' | 'drone';
+  droneAgl?: number;
+  droneSpeedKmh?: number;
+  droneCamMode?: string;
 }
 
 export class HUD {
@@ -29,9 +33,13 @@ export class HUD {
   private readonly promptEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly discoveryEl: HTMLElement;
+  private readonly modeBtn: HTMLElement;
+  private readonly droneTelemEl: HTMLElement;
+  private readonly controlsStripEl: HTMLElement;
+  private lastMode: 'foot' | 'drone' = 'foot';
   private toastTimer = 0;
 
-  constructor(private readonly origin: WorldOrigin) {
+  constructor(private readonly origin: WorldOrigin, onToggleDrone?: () => void) {
     this.root = document.getElementById('hud')!;
     this.coordsEl = document.getElementById('hud-coords')!;
     this.locationEl = document.getElementById('hud-location')!;
@@ -40,6 +48,12 @@ export class HUD {
     this.promptEl = document.getElementById('hud-prompt')!;
     this.toastEl = document.getElementById('hud-toast')!;
     this.discoveryEl = document.getElementById('hud-discoveries')!;
+    this.modeBtn = document.getElementById('hud-mode-btn')!;
+    this.droneTelemEl = document.getElementById('hud-drone-telemetry')!;
+    this.controlsStripEl = document.getElementById('controls-strip')!;
+    if (onToggleDrone) {
+      this.modeBtn.addEventListener('click', onToggleDrone);
+    }
   }
 
   setVisible(visible: boolean): void {
@@ -62,6 +76,25 @@ export class HUD {
     this.locationEl.textContent = s.nearestPlace || 'Feni Sadar Upazila';
     this.discoveryEl.textContent = `Discovered: ${s.discoveredCount}`;
     this.statsEl.textContent = `${s.backend.toUpperCase()} • ${s.fps} FPS • ${s.chunksLoaded} chunks`;
+
+    if (s.mode === 'drone') {
+      this.modeBtn.textContent = 'DRONE [V]';
+      this.modeBtn.classList.add('drone-active');
+      this.droneTelemEl.classList.remove('hidden');
+      this.droneTelemEl.textContent = `ALT ${(s.droneAgl ?? 0).toFixed(0)} m AGL • ${s.droneSpeedKmh ?? 0} km/h • ${(s.droneCamMode ?? 'chase').toUpperCase()} [C]`;
+    } else {
+      this.modeBtn.textContent = 'ON FOOT [V]';
+      this.modeBtn.classList.remove('drone-active');
+      this.droneTelemEl.classList.add('hidden');
+    }
+
+    if (s.mode !== this.lastMode) {
+      this.lastMode = s.mode;
+      this.controlsStripEl.innerHTML =
+        s.mode === 'drone'
+          ? '<span><b>WASD</b> Fly</span><span><b>Space</b> Up</span><span><b>Q / Ctrl</b> Down</span><span><b>Shift</b> Boost</span><span><b>C</b> Cam</span><span><b>V</b> Land</span><span><b>T</b> Time</span><span><b>M</b> Map</span>'
+          : '<span><b>WASD</b> Move</span><span><b>V</b> Drone</span><span><b>Shift</b> Sprint</span><span><b>Space</b> Jump</span><span><b>Drag / Click</b> Camera</span><span><b>E</b> Discover</span><span><b>T</b> Time</span><span><b>M</b> Map</span><span><b>Esc</b> Pause</span>';
+    }
 
     if (s.showDebug) {
       this.debugEl.classList.remove('hidden');

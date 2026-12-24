@@ -1,5 +1,6 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
+import { DroneController } from './player/DroneController';
 import { PlayerCamera } from './player/PlayerCamera';
 import { PlayerController } from './player/PlayerController';
 import { AudioSystem } from './systems/AudioSystem';
@@ -110,7 +111,25 @@ async function bootstrap(): Promise<void> {
     );
     if (saved?.player.yaw) player.yaw = saved.player.yaw;
 
-    const hud = new HUD(manifest.coordinateSystem.origin);
+    const drone = new DroneController(game.scene, canvas);
+    drone.sensitivity = settings.mouseSensitivity;
+    drone.invertY = settings.invertY;
+    let controlMode: 'foot' | 'drone' = 'foot';
+
+    const toggleDroneMode = () => {
+      if (controlMode === 'foot') {
+        controlMode = 'drone';
+        drone.launchFrom(player.position.x, player.position.y, player.position.z, camera.yaw);
+        hud.showToast('Drone launched — WASD fly, Space/Q alt, Shift boost, C cam, V land');
+      } else {
+        controlMode = 'foot';
+        drone.dock();
+        camera.snapToTarget(player.position);
+        hud.showToast('Drone docked — back on foot');
+      }
+    };
+
+    const hud = new HUD(manifest.coordinateSystem.origin, toggleDroneMode);
     const interactions = new InteractionSystem(world.landmarks, discoveries, (lm) => {
       audio.playDiscoveryChime();
       hud.showToast(`Discovered: ${lm.name}`);
@@ -127,14 +146,19 @@ async function bootstrap(): Promise<void> {
     };
 
     const worldMap = new WorldMap(manifest, upazila, unions, buffer, overview, (tx, tz, label) => {
-      const jumpDist = Math.hypot(tx - player.position.x, tz - player.position.z);
+      const refPos = controlMode === 'drone' ? drone.position : player.position;
+      const jumpDist = Math.hypot(tx - refPos.x, tz - refPos.z);
       const loader =
         jumpDist > 1200 ? world.clearAndReloadAround(tx, tz) : world.preloadAround(tx, tz);
       void loader.then(() => {
         const open = world.findSafeOpenSpot(tx, tz);
         const safe = world.sampleGroundHeight(open.x, open.z);
-        player.teleport(open.x, safe.y + 0.15, open.z);
-        camera.snapToTarget(player.position);
+        if (controlMode === 'drone') {
+          drone.teleport(open.x, safe.y, open.z);
+        } else {
+          player.teleport(open.x, safe.y + 0.15, open.z);
+          camera.snapToTarget(player.position);
+        }
         hud.showToast(`Relocated: ${label}`);
       });
     });
@@ -158,6 +182,8 @@ async function bootstrap(): Promise<void> {
       camera.invertY = settings.invertY;
       camera.distance = settings.cameraDistance;
       camera.setFovDegrees(settings.fovDegrees);
+      drone.sensitivity = settings.mouseSensitivity;
+      drone.invertY = settings.invertY;
       audio.setVolume(settings.volume);
       void saveNow();
     };
@@ -219,7 +245,12 @@ async function bootstrap(): Promise<void> {
       } else if (e.code === 'KeyM' && !pauseMenu.isOpen && !settingsMenu.isOpen) {
         camera.releaseLock();
         worldMap.toggle();
-      } else if (e.code === 'KeyE' && !pauseMenu.isOpen && !settingsMenu.isOpen && !worldMap.isOpen) {
+      } else if (e.code === 'KeyV' && !pauseMenu.isOpen && !settingsMenu.isOpen && !worldMap.isOpen) {
+        toggleDroneMode();
+      } else if (e.code === 'KeyC' && controlMode === 'drone' && !pauseMenu.isOpen && !settingsMenu.isOpen && !worldMap.isOpen) {
+        const camMode = drone.cycleCameraMode();
+        hud.showToast(`Drone camera: ${camMode.toUpperCase()}`);
+      } else if (e.code === 'KeyE' && controlMode === 'foot' && !pauseMenu.isOpen && !settingsMenu.isOpen && !worldMap.isOpen) {
         interactions.tryInteract(player.position.x, player.position.z);
       } else if (e.code === 'KeyT' && !pauseMenu.isOpen && !settingsMenu.isOpen) {
         const label = game.cycleTimeOfDay();
@@ -239,9 +270,12 @@ async function bootstrap(): Promise<void> {
       manifest,
       backend: game.backend,
       getState: () => ({
-        x: player.position.x,
-        y: player.position.y,
-        z: player.position.z,
+        mode: controlMode,
+        x: controlMode === 'drone' ? drone.position.x : player.position.x,
+        y: controlMode === 'drone' ? drone.position.y : player.position.y,
+        z: controlMode === 'drone' ? drone.position.z : player.position.z,
+        droneAgl: drone.aglMeters,
+        droneCamMode: drone.cameraMode,
         chunksLoaded: world.loadedChunkCount,
         terrainChunks: world.terrain.loadedCount,
         fps: game.getFps(),
@@ -258,12 +292,21 @@ async function bootstrap(): Promise<void> {
       lastNow = now;
 
       const isPaused = !started || pauseMenu.isOpen || settingsMenu.isOpen || worldMap.isOpen;
-      player.update(dt, camera, world, isPaused);
-      camera.update(dt, player.position, world);
-      game.updateFocus(player.position);
-      world.update(player.position.x, player.position.z, player.moveDirection.x, player.moveDirection.z, dt);
+      if (controlMode === 'drone') {
+        player.update(dt, camera, world, true);
+        drone.update(dt, camera.camera, world, isPaused);
+      } else {
+        player.update(dt, camera, world, isPaused);
+        camera.update(dt, player.position, world);
+      }
+      const activePos = controlMode === 'drone' ? drone.position : player.position;
+      const activeYaw = controlMode === 'drone' ? drone.yaw : player.yaw;
+      const activeMoveDir = controlMode === 'drone' ? drone.moveDirection : player.moveDirection;
+
+      game.updateFocus(activePos);
+      world.update(activePos.x, activePos.z, activeMoveDir.x, activeMoveDir.z, dt);
       if (!isPaused) {
-        traffic.update(dt, player.position.x, player.position.z, world);
+        traffic.update(dt, activePos.x, activePos.z, world);
       }
 
       if (started && !isPaused) {
@@ -275,12 +318,13 @@ async function bootstrap(): Promise<void> {
       }
 
       if (started) {
-        const prompt = isPaused ? null : interactions.getPrompt(player.position.x, player.position.z);
+        const prompt =
+          isPaused || controlMode === 'drone' ? null : interactions.getPrompt(player.position.x, player.position.z);
         hud.update({
-          x: player.position.x,
-          y: player.position.y,
-          z: player.position.z,
-          yaw: player.yaw,
+          x: activePos.x,
+          y: activePos.y,
+          z: activePos.z,
+          yaw: activeYaw,
           fps: game.getFps(),
           drawCalls: game.getDrawCallEstimate(),
           chunksLoaded: world.loadedChunkCount,
@@ -290,15 +334,19 @@ async function bootstrap(): Promise<void> {
           discoveredCount: discoveries.count,
           surface: player.currentSurface,
           prompt,
-          nearestPlace: worldMap.getNearestPlaceLabel(player.position.x, player.position.z),
+          nearestPlace: worldMap.getNearestPlaceLabel(activePos.x, activePos.z),
           showDebug: settings.showDebug,
+          mode: controlMode,
+          droneAgl: drone.aglMeters,
+          droneSpeedKmh: drone.speedKmh,
+          droneCamMode: drone.cameraMode,
         });
-        worldMap.drawMinimap(player.position.x, player.position.z, player.yaw);
+        worldMap.drawMinimap(activePos.x, activePos.z, activeYaw);
         if (worldMap.isOpen) {
           worldMap.drawFullMap(
-            player.position.x,
-            player.position.z,
-            player.yaw,
+            activePos.x,
+            activePos.z,
+            activeYaw,
             discoveries.getIdSet(),
             world.getActiveChunkKeys()
           );
