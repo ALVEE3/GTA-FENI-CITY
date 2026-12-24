@@ -1,0 +1,289 @@
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { Scene } from '@babylonjs/core/scene';
+import { ChunkLoader } from './ChunkLoader';
+import { worldToChunk } from './GeoCoordinates';
+import type { TerrainChunkMeta, TerrainIndex } from './types';
+
+interface LoadedTerrainChunk {
+  key: string;
+  cx: number;
+  cz: number;
+  heights: Float32Array;
+  mesh: Mesh;
+  debugMesh?: Mesh;
+}
+
+/**
+ * Streams 512 m x 512 m Copernicus DEM GLO-30 heightfield chunks (65 x 65 Float32 little-endian).
+ * Provides continuous bilinear elevation queries for roads, buildings, water, trees, and player physics.
+ */
+export class TerrainManager {
+  private readonly scene: Scene;
+  private readonly baseUrl: string;
+  private readonly index: TerrainIndex;
+  private readonly metaMap = new Map<string, TerrainChunkMeta>();
+  private readonly loaded = new Map<string, LoadedTerrainChunk>();
+  private readonly loader: ChunkLoader<Float32Array>;
+  private readonly material: PBRMaterial;
+  private readonly debugMat: StandardMaterial;
+  private showDebug = false;
+  private readonly size: number;
+  private readonly gridN: number;
+
+  constructor(scene: Scene, baseUrl: string, index: TerrainIndex) {
+    this.scene = scene;
+    this.baseUrl = baseUrl;
+    this.index = index;
+    this.size = index.chunkSizeMeters;
+    this.gridN = index.gridSize;
+    this.loader = new ChunkLoader<Float32Array>(4, 96);
+
+    for (const meta of index.chunks) {
+      this.metaMap.set(meta.key, meta);
+    }
+
+    // Subtle procedural alluvial soil + grass PBR terrain texture (no fabricated imagery)
+    const tex = this.createGroundTexture();
+    this.material = new PBRMaterial('terrainMat', scene);
+    this.material.albedoTexture = tex;
+    this.material.roughness = 0.92;
+    this.material.metallic = 0.0;
+
+    this.debugMat = new StandardMaterial('terrainDebugMat', scene);
+    this.debugMat.wireframe = true;
+    this.debugMat.emissiveColor = new Color3(0.15, 0.95, 0.45);
+    this.debugMat.disableLighting = true;
+    this.debugMat.alpha = 0.55;
+  }
+
+  get loadedCount(): number {
+    return this.loaded.size;
+  }
+
+  setDebugVisible(visible: boolean): void {
+    this.showDebug = visible;
+    for (const chunk of this.loaded.values()) {
+      if (visible && !chunk.debugMesh) {
+        chunk.debugMesh = this.buildDebugBorder(chunk.cx, chunk.cz, chunk.heights);
+      } else if (!visible && chunk.debugMesh) {
+        chunk.debugMesh.dispose();
+        chunk.debugMesh = undefined;
+      }
+    }
+  }
+
+  hasChunk(key: string): boolean {
+    return this.loaded.has(key);
+  }
+
+  /**
+   * Ensure terrain chunk is loaded and return its Float32 height grid.
+   */
+  async ensureChunk(cx: number, cz: number, priority = 0): Promise<LoadedTerrainChunk | null> {
+    const key = `${cx}_${cz}`;
+    const existing = this.loaded.get(key);
+    if (existing) return existing;
+    const meta = this.metaMap.get(key);
+    if (!meta) return null;
+
+    const heights = await this.loader.load({
+      key,
+      priority,
+      loader: async (signal) => {
+        const res = await fetch(`${this.baseUrl}${meta.file}`, { signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status} fetching terrain ${meta.file}`);
+        const buf = await res.arrayBuffer();
+        return new Float32Array(buf);
+      },
+    });
+
+    if (this.loaded.has(key)) return this.loaded.get(key)!;
+    const mesh = this.buildTerrainMesh(cx, cz, heights);
+    const loaded: LoadedTerrainChunk = { key, cx, cz, heights, mesh };
+    if (this.showDebug) {
+      loaded.debugMesh = this.buildDebugBorder(cx, cz, heights);
+    }
+    this.loaded.set(key, loaded);
+    return loaded;
+  }
+
+  unloadOutside(centerCx: number, centerCz: number, radius: number): void {
+    for (const [key, chunk] of this.loaded.entries()) {
+      if (Math.abs(chunk.cx - centerCx) > radius || Math.abs(chunk.cz - centerCz) > radius) {
+        chunk.mesh.dispose();
+        chunk.debugMesh?.dispose();
+        this.loaded.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Bilinear terrain height lookup in Babylon world coordinates (relative to H0).
+   * Returns 0 if chunk is not yet loaded.
+   */
+  sampleHeight(x: number, z: number): number {
+    const cc = worldToChunk(x, z, this.size);
+    const chunk = this.loaded.get(cc.key) ?? this.makeDummyFromCache(cc.key, cc.cx, cc.cz);
+    if (!chunk) return 0;
+
+    const localX = Math.max(0, Math.min(this.size, x - cc.cx * this.size));
+    const localZ = Math.max(0, Math.min(this.size, z - cc.cz * this.size));
+    const fx = (localX / this.size) * (this.gridN - 1);
+    const fz = (localZ / this.size) * (this.gridN - 1);
+    const c0 = Math.min(this.gridN - 2, Math.floor(fx));
+    const r0 = Math.min(this.gridN - 2, Math.floor(fz));
+    const tx = fx - c0;
+    const tz = fz - r0;
+
+    const h = chunk.heights;
+    const v00 = h[r0 * this.gridN + c0];
+    const v10 = h[r0 * this.gridN + c0 + 1];
+    const v01 = h[(r0 + 1) * this.gridN + c0];
+    const v11 = h[(r0 + 1) * this.gridN + c0 + 1];
+    const top = v00 * (1 - tx) + v10 * tx;
+    const bot = v01 * (1 - tx) + v11 * tx;
+    return top * (1 - tz) + bot * tz;
+  }
+
+  dispose(): void {
+    this.loader.cancelAll();
+    for (const c of this.loaded.values()) {
+      c.mesh.dispose();
+      c.debugMesh?.dispose();
+    }
+    this.loaded.clear();
+    this.material.dispose(true, true);
+    this.debugMat.dispose();
+  }
+
+  private makeDummyFromCache(key: string, cx: number, cz: number): { heights: Float32Array; cx: number; cz: number } | null {
+    const cached = this.loader.getCached(key);
+    return cached ? { heights: cached, cx, cz } : null;
+  }
+
+  private buildTerrainMesh(cx: number, cz: number, heights: Float32Array): Mesh {
+    const n = this.gridN;
+    const x0 = cx * this.size;
+    const z0 = cz * this.size;
+    const step = this.size / (n - 1);
+
+    const positions = new Float32Array(n * n * 3);
+    const uvs = new Float32Array(n * n * 2);
+    const colors = new Float32Array(n * n * 4);
+    const indices: number[] = [];
+
+    const span = Math.max(1.0, this.index.maxY - this.index.minY);
+    for (let r = 0; r < n; r++) {
+      const wz = z0 + r * step;
+      for (let c = 0; c < n; c++) {
+        const idx = r * n + c;
+        const wx = x0 + c * step;
+        const wy = heights[idx];
+        positions[idx * 3] = wx;
+        positions[idx * 3 + 1] = wy;
+        positions[idx * 3 + 2] = wz;
+
+        uvs[idx * 2] = c * 0.25;
+        uvs[idx * 2 + 1] = r * 0.25;
+
+        // Subtle elevation tint preserving lowland delta/drainage readability
+        const t = Math.max(0, Math.min(1, (wy - this.index.minY) / span));
+        const rCol = 0.44 + t * 0.14;
+        const gCol = 0.56 + t * 0.08;
+        const bCol = 0.34 + t * 0.08;
+        colors[idx * 4] = rCol;
+        colors[idx * 4 + 1] = gCol;
+        colors[idx * 4 + 2] = bCol;
+        colors[idx * 4 + 3] = 1.0;
+      }
+    }
+
+    for (let r = 0; r < n - 1; r++) {
+      for (let c = 0; c < n - 1; c++) {
+        const tl = r * n + c;
+        const tr = tl + 1;
+        const bl = tl + n;
+        const br = bl + 1;
+        // Front-face CCW viewed from +Y looking down in Babylon LH space
+        indices.push(tl, tr, bl);
+        indices.push(tr, br, bl);
+      }
+    }
+
+    const normals = new Float32Array(n * n * 3);
+    VertexData.ComputeNormals(positions, indices, normals);
+
+    const mesh = new Mesh(`terrain_${cx}_${cz}`, this.scene);
+    const vd = new VertexData();
+    vd.positions = positions;
+    vd.indices = indices;
+    vd.normals = normals;
+    vd.uvs = uvs;
+    vd.colors = colors;
+    vd.applyToMesh(mesh, false);
+
+    mesh.material = this.material;
+    mesh.useVertexColors = true;
+    mesh.receiveShadows = true;
+    mesh.checkCollisions = false;
+    mesh.isPickable = true;
+    mesh.freezeWorldMatrix();
+    mesh.metadata = { kind: 'terrain', chunkKey: `${cx}_${cz}` };
+    return mesh;
+  }
+
+  private buildDebugBorder(cx: number, cz: number, heights: Float32Array): Mesh {
+    const x0 = cx * this.size;
+    const z0 = cz * this.size;
+    const yAvg = heights[Math.floor(heights.length / 2)] + 0.35;
+    const box = CreateLines(
+      `terrain_dbg_${cx}_${cz}`,
+      {
+        points: [
+          new Vector3(x0, yAvg, z0),
+          new Vector3(x0 + this.size, yAvg, z0),
+          new Vector3(x0 + this.size, yAvg, z0 + this.size),
+          new Vector3(x0, yAvg, z0 + this.size),
+          new Vector3(x0, yAvg, z0),
+        ],
+      },
+      this.scene
+    );
+    box.color = new Color3(0.2, 0.95, 0.55);
+    box.isPickable = false;
+    return box;
+  }
+
+  private createGroundTexture(): DynamicTexture {
+    const size = 256;
+    const dt = new DynamicTexture('terrainTex', { width: size, height: size }, this.scene, false);
+    const ctx = dt.getContext();
+    ctx.fillStyle = '#9aa884';
+    ctx.fillRect(0, 0, size, size);
+    // Deterministic subtle grain
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 3600; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const s = 1 + rand() * 3;
+      const v = rand();
+      ctx.fillStyle = v > 0.5 ? 'rgba(220,230,200,0.08)' : 'rgba(75,90,62,0.09)';
+      ctx.fillRect(x, y, s, s);
+    }
+    dt.update();
+    dt.wrapU = 1;
+    dt.wrapV = 1;
+    return dt;
+  }
+}

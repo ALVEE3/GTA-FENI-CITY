@@ -1,0 +1,191 @@
+{
+  "generatedAt": "2026-12-24T22:09:38+00:00",
+  "acquiredDatasets": [
+    {
+      "dataset": "HDX COD-AB Bangladesh Subnational Administrative Boundaries",
+      "provider": "OCHA Field Information Services Section (FISS)",
+      "sourceUrl": "https://data.humdata.org/dataset/cod-ab-bgd",
+      "downloadUrl": "https://data.humdata.org/dataset/401d3fae-4262-48c9-891f-461fd776d49b/resource/c7c505f3-2090-4bb8-9820-ba512bf63981/download/bgd_admin_boundaries.geojson.zip",
+      "lastModified": "2026-12-18T13:46:00.738942",
+      "license": "Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO)",
+      "attribution": "Bangladesh Bureau of Statistics (BBS) / OCHA Regional Office for Asia and the Pacific, via HDX COD-AB.",
+      "files": [
+        "bgd_admin0.geojson",
+        "bgd_admin1.geojson",
+        "bgd_admin2.geojson",
+        "bgd_admin3.geojson",
+        "bgd_admincapitals.geojson",
+        "bgd_adminlines.geojson",
+        "bgd_adminpoints.geojson"
+      ],
+      "download": {
+        "url": "https://data.humdata.org/dataset/401d3fae-4262-48c9-891f-461fd776d49b/resource/c7c505f3-2090-4bb8-9820-ba512bf63981/download/bgd_admin_boundaries.geojson.zip",
+        "path": "E:\\GTA FENI CITY\\data\\raw\\bgd_admin_boundaries.geojson.zip",
+        "bytes": 25108816,
+        "sha256": "3eb857e41ea4646020d018bb0d4d81d9200541acc672407230cdfa45f326c050",
+        "cached": true
+      },
+      "downloadedAt": "2026-12-24T22:04:18+00:00",
+      "confidence": "high",
+      "limitations": "ADM3 Upazila official COD boundary. Does not include ADM4 Unions as COD-AB; complemented by geoBoundaries ADM4."
+    },
+    {
+      "dataset": "geoBoundaries Bangladesh ADM3 (gbOpen)",
+      "provider": "Bangladesh Bureau of Statistics (BBS), OCHA ROAP",
+      "sourceUrl": "https://www.geoboundaries.org/api/current/gbOpen/BGD/ADM3/",
+      "downloadUrl": "https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/BGD/ADM3/geoBoundaries-BGD-ADM3.geojson",
+      "boundaryYearRepresented": "2020",
+      "license": "Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO)",
+      "attribution": "Bangladesh Bureau of Statistics (BBS), OCHA ROAP",
+      "crs": "EPSG:4326 (WGS 84)",
+      "download": {
+        "url": "https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/BGD/ADM3/geoBoundaries-BGD-ADM3.geojson",
+        "path": "E:\\GTA FENI CITY\\data\\raw\\geoBoundaries-BGD-ADM3.geojson",
+        "bytes": 124736352,
+        "sha256": "6938a8a7100ffd19934f34f785c2508b1729c1484f2df61563ed166155006ef2",
+        "cached": true
+      },
+      "downloadedAt": "2026-12-24T22:04:19+00:00",
+      "confidence": "high",
+      "limitations": "Cross-check against HDX COD-AB ADM3 and Survey of Bangladesh."
+    },
+    {
+      "dataset": "geoBoundaries Bangladesh ADM4 (gbOpen)",
+      "provider": "Bangladesh Bureau of Statistics, OCHA ROAP",
+      "sourceUrl": "https://www.geoboundaries.org/api/current/gbOpen/BGD/ADM4/",
+      "downloadUrl": "https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/BGD/ADM4/geoBoundaries-BGD-ADM4.geojson",
+      "boundaryYearRepresented": "2020",
+      "license": "Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO)",
+      "attribution": "Bangladesh Bureau of Statistics, OCHA ROAP",
+      "crs": "EPSG:4326 (WGS 84)",
+      "download": {
+        "url": "https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/BGD/ADM4/geoBoundaries-BGD-ADM4.geojson",
+        "path": "E:\\GTA FENI CITY\\data\\raw\\geoBoundaries-BGD-ADM4.geojson",
+        "bytes": 341271401,
+        "sha256": "985707373c4ffe631989483617f27af47437b798f50f31a0256e5aaafadb68b6",
+        "cached": true
+      },
+      "downloadedAt": "2026-12-24T22:04:19+00:00",
+      "confidence": "medium-high",
+      "limitations": "ADM4 union boundaries from BBS/OCHA 2020 snapshot; check municipal/union spelling and boundary alignment against Survey of Bangladesh / NSDI when acquired."
+    },
+    {
+      "dataset": "OpenStreetMap Feni Sadar Boundary (via Nominatim)",
+      "provider": "OpenStreetMap contributors / Nominatim",
+      "sourceUrl": "https://nominatim.openstreetmap.org/search?q=Feni+Sadar+Upazila,+Feni,+Bangladesh&format=jsonv2&polygon_geojson=1&limit=1",
+      "license": "ODbL 1.0",
+      "attribution": "© OpenStreetMap contributors",
+      "crs": "EPSG:4326 (WGS 84)",
+      "download": {
+        "url": "https://nominatim.openstreetmap.org/search?q=Feni+Sadar+Upazila,+Feni,+Bangladesh&format=jsonv2&polygon_geojson=1&limit=1",
+        "path": "E:\\GTA FENI CITY\\data\\raw\\osm_nominatim_feni_sadar.json",
+        "bytes": 12315,
+        "sha256": "77ce06fc567c1aaea97b4f077627a74041a74a5852466d39ebeba79dc7fd2534",
+        "cached": true
+      },
+      "downloadedAt": "2026-12-24T22:04:19+00:00",
+      "confidence": "medium",
+      "limitations": "Community-maintained reference only; used to measure discrepancy against authoritative BBS/HDX COD-AB polygon."
+    },
+    {
+      "dataset": "Copernicus DEM GLO-30 (Copernicus_DSM_COG_10_N23_00_E091_00_DEM)",
+      "provider": "European Space Agency / DLR / Airbus (Registry of Open Data on AWS)",
+      "sourceUrl": "https://registry.opendata.aws/copernicus-dem/",
+      "downloadUrl": "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com/Copernicus_DSM_COG_10_N23_00_E091_00_DEM/Copernicus_DSM_COG_10_N23_00_E091_00_DEM.tif",
+      "license": "Copernicus DEM Licence (free, open, commercial & non-commercial with attribution)",
+      "attribution": "Copernicus Digital Elevation Model (DEM), produced using Copernicus data and information funded by the European Union—WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH.",
+      "crs": "EPSG:4326 horizontal / EGM2008 (EPSG:3855) vertical",
+      "resolution": "1 arc-second (~30 m nominal)",
+      "download": {
+        "url": "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com/Copernicus_DSM_COG_10_N23_00_E091_00_DEM/Copernicus_DSM_COG_10_N23_00_E091_00_DEM.tif",
+        "path": "E:\\GTA FENI CITY\\data\\raw\\dem\\Copernicus_DSM_COG_10_N23_00_E091_00_DEM.tif",
+        "bytes": 52566600,
+        "sha256": "e13f40856eb08755407ec9aad93d2fd6a1748a3ff8b4c3fc8b2d61a45ec26b65",
+        "cached": true
+      },
+      "downloadedAt": "2026-12-24T22:04:19+00:00",
+      "confidence": "high",
+      "limitations": "GLO-30 is a Digital Surface Model (DSM), not a bare-earth DTM; tree canopies and dense multi-storey urban blocks can raise measured elevation locally by several metres."
+    },
+    {
+      "dataset": "Copernicus DEM GLO-30 (Copernicus_DSM_COG_10_N22_00_E091_00_DEM)",
+      "provider": "European Space Agency / DLR / Airbus (Registry of Open Data on AWS)",
+      "sourceUrl": "https://registry.opendata.aws/copernicus-dem/",
+      "downloadUrl": "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com/Copernicus_DSM_COG_10_N22_00_E091_00_DEM/Copernicus_DSM_COG_10_N22_00_E091_00_DEM.tif",
+      "license": "Copernicus DEM Licence (free, open, commercial & non-commercial with attribution)",
+      "attribution": "Copernicus Digital Elevation Model (DEM), produced using Copernicus data and information funded by the European Union—WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH.",
+      "crs": "EPSG:4326 horizontal / EGM2008 (EPSG:3855) vertical",
+      "resolution": "1 arc-second (~30 m nominal)",
+      "download": {
+        "url": "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com/Copernicus_DSM_COG_10_N22_00_E091_00_DEM/Copernicus_DSM_COG_10_N22_00_E091_00_DEM.tif",
+        "path": "E:\\GTA FENI CITY\\data\\raw\\dem\\Copernicus_DSM_COG_10_N22_00_E091_00_DEM.tif",
+        "bytes": 33057131,
+        "sha256": "d638aa36b2bf8153fc55efdb91070257dcba6c1da8d0ebcef8680e343bb0cf1d",
+        "cached": true
+      },
+      "downloadedAt": "2026-12-24T22:04:19+00:00",
+      "confidence": "high",
+      "limitations": "GLO-30 is a Digital Surface Model (DSM), not a bare-earth DTM; tree canopies and dense multi-storey urban blocks can raise measured elevation locally by several metres."
+    },
+    {
+      "dataset": "OpenStreetMap Upazila Transport, Water, Landuse & Places (Overpass API)",
+      "provider": "OpenStreetMap contributors",
+      "sourceUrl": "https://overpass-api.de/api/interpreter",
+      "license": "ODbL 1.0",
+      "attribution": "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+      "bboxWgs84": [
+        91.29322803399998,
+        22.8956126,
+        91.52559869599997,
+        23.082082499000023
+      ],
+      "crs": "EPSG:4326 (WGS 84)",
+      "file": "E:\\GTA FENI CITY\\data\\raw\\osm\\osm_upazila_network.json",
+      "bytes": 10444881,
+      "sha256": "685ef47fbf02ea846bfc4c124368a9c590f91cce38459e57dd0fcd34ba58f2cb",
+      "downloadedAt": "2026-12-24T22:04:35+00:00",
+      "confidence": "medium-high",
+      "limitations": "Community-mapped completeness varies between town centre and rural unions; not yet cross-verified with LGED shapefile. Production full-Upazila build should ingest Geofabrik bangladesh-latest.osm.pbf via Osmium."
+    },
+    {
+      "dataset": "OpenStreetMap Feni Town-Centre Buildings, Amenities, Trees & POIs (Overpass API)",
+      "provider": "OpenStreetMap contributors",
+      "sourceUrl": "https://overpass-api.de/api/interpreter",
+      "license": "ODbL 1.0",
+      "attribution": "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+      "bboxWgs84": [
+        91.37559999999999,
+        22.9956,
+        91.4196,
+        23.0356
+      ],
+      "crs": "EPSG:4326 (WGS 84)",
+      "file": "E:\\GTA FENI CITY\\data\\raw\\osm\\osm_town_centre_detail.json",
+      "bytes": 9521384,
+      "sha256": "4a94cbe8636acd121c7f10b65ef875fd436468bbf37071f6969e37ef9c5a9689",
+      "downloadedAt": "2026-12-24T22:04:35+00:00",
+      "confidence": "medium-high",
+      "limitations": "Covers the Feni town-centre vertical slice; most footprints lack surveyed roof heights and require marked estimation."
+    }
+  ],
+  "missingManualDatasets": [
+    {
+      "dataset": "Survey of Bangladesh / NSDI Official Administrative Boundaries & Topographic Layers",
+      "portalUrl": "https://nsdi.gov.bd/",
+      "reason": "Requires free portal registration / formal data request via data.sob.gov.bd.",
+      "status": "pending_manual_acquisition"
+    },
+    {
+      "dataset": "LGED Rural Road, Bridge, Culvert & Market GIS Shapefiles",
+      "portalUrl": "https://www.lged.gov.bd/ / https://data.humdata.org/",
+      "reason": "Not yet fetched/verified for Feni Sadar; required for OSM vs LGED deduplication and rural road classification.",
+      "status": "pending_manual_acquisition"
+    },
+    {
+      "dataset": "Geofabrik Bangladesh Full OSM Extract (bangladesh-latest.osm.pbf)",
+      "portalUrl": "https://download.geofabrik.de/asia/bangladesh-latest.osm.pbf",
+      "reason": "Deferred for Phase 1 town-centre vertical slice (356 MB PBF); Overpass API used for vertical slice and Upazila network.",
+      "status": "deferred_to_full_upazila_phase"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+# Licenses and Attribution
+
+This project combines open geographic datasets, open-source runtime libraries, and project code. All required attributions below must remain intact in redistributed builds and deployments.
+
+## Geographic Datasets
+
+| Dataset | Provider | License | Required Attribution |
+| --- | --- | --- | --- |
+| Bangladesh Subnational Administrative Boundaries (COD-AB, ADM0–ADM3) | Bangladesh Bureau of Statistics (BBS) / OCHA ROAP via Humanitarian Data Exchange (HDX) | Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO) | Bangladesh Bureau of Statistics (BBS) / OCHA Regional Office for Asia and the Pacific, via HDX COD-AB (https://data.humdata.org/dataset/cod-ab-bgd). |
+| geoBoundaries Bangladesh ADM3 & ADM4 (gbOpen, 2020 snapshot) | geoBoundaries / BBS / OCHA ROAP | Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO) | geoBoundaries (https://www.geoboundaries.org/), source: Bangladesh Bureau of Statistics (BBS), OCHA ROAP. |
+| Copernicus DEM GLO-30 (Tiles `N23_00_E091_00`, `N22_00_E091_00`) | European Space Agency (ESA) / DLR / Airbus via Registry of Open Data on AWS | Copernicus DEM Licence (free, open, commercial and non-commercial use with attribution) | Copernicus Digital Elevation Model (DEM), produced using Copernicus data and information funded by the European Union—WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH. Accessed from Registry of Open Data on AWS (https://registry.opendata.aws/copernicus-dem/). |
+| OpenStreetMap Vector Data (roads, railways, waterways, water bodies, buildings, landuse, trees, POIs, Nominatim boundary cross-check) | OpenStreetMap contributors (via Overpass API & Nominatim) | Open Database License (ODbL 1.0) | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright). Note: ODbL share-alike obligations apply if redistributing adapted OSM databases. |
+
+## Pending / Not Yet Bundled Sources
+
+- **Survey of Bangladesh / NSDI (`nsdi.gov.bd`, `data.sob.gov.bd`):** Pending manual registration/acquisition. Review SoB provider-specific licensing and attribution requirements before redistributing derived layers.
+- **LGED (`lged.gov.bd` / HDX mirrors):** Pending manual integration and license verification.
+
+## Runtime & Build Software
+
+- **Babylon.js (`@babylonjs/core`, `@babylonjs/loaders`):** Apache-2.0 License.
+- **Havok Physics (`@babylonjs/havok`):** MIT / Havok Physics Free Distribution Terms (installed as optional dependency; not required for baseline vertical-slice capsule collision).
+- **earcut:** ISC License.
+- **proj4:** MIT License.
+- **TypeScript / Vite / Vitest:** Apache-2.0 / MIT Licenses.
+- **Repository Code:** See [LICENSE](LICENSE).
+
+## Procedural & Estimated Content
+
+- Terrain albedo grain, asphalt grain, building window facade textures, character placeholder rig, tree primitives, and Web Audio footsteps/ambient wind are procedurally generated in code (zero external copyrighted textures or audio files).
+- Ordinary building heights lacking OSM `height` tags are deterministic estimates marked in runtime metadata (`heightSource`: `estimated_from_osm_levels` or `estimated_from_class`).

@@ -1,0 +1,75 @@
+{
+  "projectId": "feni-sadar",
+  "projectName": "Feni Sadar — Real-World 1:1 Open-World",
+  "targetCrs": "EPSG:32646",
+  "targetCrsName": "WGS 84 / UTM zone 46N",
+  "sobReferenceCrsProj4": "+proj=tmerc +lat_0=0 +lon_0=90 +k=0.9996 +x_0=500000 +y_0=0 +datum=WGS84 +units=m +no_defs",
+  "sobReferenceCrsName": "BUTM 2010 (Survey of Bangladesh, WGS84 datum, CM 90E)",
+  "verticalDatum": "EGM2008 (EPSG:3855, Copernicus DEM GLO-30 orthometric)",
+  "units": "meters",
+  "axisConvention": {
+    "east": "+X",
+    "west": "-X",
+    "north": "-Z",
+    "south": "+Z",
+    "up": "+Y",
+    "formula": "X = E - E0; Y = H - H0; Z = -(N - N0)"
+  },
+  "chunkSizeMeters": 512,
+  "terrainGridSize": 65,
+  "streamingBufferMeters": 1000,
+  "verticalSlice": {
+    "label": "Feni Town Centre Vertical Slice",
+    "halfExtentMeters": 1536,
+    "preferredSpawnAnchorWgs84": {
+      "label": "Trunk Road / Zero Point public road reference (to be snapped to verified OSM walkable/road geometry)",
+      "lat": 23.0156,
+      "lon": 91.3976
+    },
+    "note": "Final E0, N0, H0 and spawn coordinates are computed deterministically from verified OSM road/pedestrian geometry snapped to the nearest accessible centerline near the anchor, combined with real Copernicus DEM elevation."
+  },
+  "adminTarget": {
+    "countryIso3": "BGD",
+    "adm1Name": "Chattogram",
+    "adm2Name": "Feni",
+    "adm3Name": "Feni Sadar",
+    "expectedPaurashava": "Feni Paurashava",
+    "planningListUnions": [
+      "Baligaon",
+      "Chhanua",
+      "Dhalia",
+      "Dharmapur",
+      "Farhadnagar",
+      "Fazilpur",
+      "Kalidaha",
+      "Kazirbag",
+      "Lemua",
+      "Motabi",
+      "Panchgachhia",
+      "Sharshadi"
+    ]
+  },
+  "sources": {
+    "hdxCodAbApi": "https://data.humdata.org/api/3/action/package_show?id=cod-ab-bgd",
+    "geoBoundariesAdm3Api": "https://www.geoboundaries.org/api/current/gbOpen/BGD/ADM3/",
+    "geoBoundariesAdm4Api": "https://www.geoboundaries.org/api/current/gbOpen/BGD/ADM4/",
+    "copernicusDemBaseUrl": "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com",
+    "copernicusDemTiles": [
+      "Copernicus_DSM_COG_10_N23_00_E091_00_DEM",
+      "Copernicus_DSM_COG_10_N22_00_E091_00_DEM"
+    ],
+    "overpassEndpoints": [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    ],
+    "geofabrikBangladeshUrl": "https://download.geofabrik.de/asia/bangladesh-latest.osm.pbf",
+    "nominatimSearchUrl": "https://nominatim.openstreetmap.org/search?q=Feni+Sadar+Upazila,+Feni,+Bangladesh&format=jsonv2&polygon_geojson=1&limit=1"
+  },
+  "paths": {
+    "rawDir": "data/raw",
+    "intermediateDir": "data/intermediate",
+    "runtimeDir": "public/world/feni-sadar"
+  }
+}

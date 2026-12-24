@@ -1,0 +1,309 @@
+{
+  "generatedAt": "2026-12-24T22:09:38+00:00",
+  "adminVerification": {
+    "officialHdxAdm3Columns": [
+      "adm3_pcode",
+      "adm3_name",
+      "adm3_name1",
+      "adm3_name2",
+      "adm3_name3",
+      "adm3_type",
+      "adm3_srcid",
+      "adm2_pcode",
+      "adm2_name",
+      "adm2_name1",
+      "adm2_name2",
+      "adm2_name3",
+      "adm2_type",
+      "adm2_srcid",
+      "adm1_pcode",
+      "adm1_name",
+      "adm1_name1",
+      "adm1_name2",
+      "adm1_name3",
+      "adm1_type",
+      "adm1_srcid",
+      "adm0_pcode",
+      "adm0_name",
+      "adm0_name1",
+      "adm0_name2",
+      "adm0_name3",
+      "adm0_type",
+      "adm0_srcid",
+      "version",
+      "updated",
+      "valid_from",
+      "valid_to",
+      "lang",
+      "lang1",
+      "lang2",
+      "lang3",
+      "area_sqkm",
+      "level",
+      "geometry"
+    ],
+    "feniSadarHdxAttributes": {
+      "adm3_pcode": "BGD.002.007.003",
+      "adm3_name": "Feni Sadar",
+      "adm3_name1": null,
+      "adm3_name2": null,
+      "adm3_name3": null,
+      "adm3_type": null,
+      "adm3_srcid": "BD20300029",
+      "adm2_pcode": "BGD.002.007",
+      "adm2_name": "Feni",
+      "adm2_name1": null,
+      "adm2_name2": null,
+      "adm2_name3": null,
+      "adm2_type": null,
+      "adm2_srcid": "BD2030",
+      "adm1_pcode": "BGD.002",
+      "adm1_name": "Chattogram",
+      "adm1_name1": null,
+      "adm1_name2": null,
+      "adm1_name3": null,
+      "adm1_type": null,
+      "adm1_srcid": "BD20",
+      "adm0_pcode": "BGD",
+      "adm0_name": "Bangladesh",
+      "adm0_name1": null,
+      "adm0_name2": null,
+      "adm0_name3": null,
+      "adm0_type": null,
+      "adm0_srcid": "229",
+      "version": "1",
+      "updated": "2026-12-18 00:00:00",
+      "valid_from": "2023-05-21 00:00:00",
+      "valid_to": null,
+      "lang": "en",
+      "lang1": null,
+      "lang2": null,
+      "lang3": null,
+      "area_sqkm": "214.33195874022394",
+      "level": "3"
+    },
+    "feniSadarPcode": "BGD.002.007.003",
+    "hdxAreaKm2": 214.3,
+    "adm4Source": "geoBoundaries BGD ADM4 (BBS / OCHA ROAP 2020 snapshot)",
+    "adm4CountInsideHdxBoundary": 13,
+    "adm4NamesFromSource": [
+      "Baligaon",
+      "Dhalia",
+      "Dharmapur",
+      "Farhadnagar",
+      "Fazilpur",
+      "Feni Paurashava",
+      "Kalidah",
+      "Kazirbag",
+      "Lemua",
+      "Matabi",
+      "Panchgachhiya",
+      "Sanua",
+      "Sarishadi"
+    ],
+    "adm4SumAreaKm2": 214.617,
+    "planningListExactMatches": [
+      "Feni Paurashava",
+      "Baligaon",
+      "Dhalia",
+      "Dharmapur",
+      "Farhadnagar",
+      "Fazilpur",
+      "Kazirbag",
+      "Lemua"
+    ],
+    "planningListMissingOrSpellingDiff": [
+      "Chhanua",
+      "Kalidaha",
+      "Motabi",
+      "Panchgachhia",
+      "Sharshadi"
+    ],
+    "sourceNamesNotMatchingPlanningListExact": [
+      "Kalidah",
+      "Matabi",
+      "Panchgachhiya",
+      "Sanua",
+      "Sarishadi"
+    ]
+  },
+  "boundaryDiscrepancies": {
+    "hdxCodAb_vs_geoBoundariesAdm3": {
+      "sourceAAreaKm2": 214.3,
+      "sourceBAreaKm2": 214.617,
+      "intersectionKm2": 205.142,
+      "iou": 0.91674,
+      "symmetricDiffKm2": 18.632
+    },
+    "hdxCodAb_vs_osmNominatim": {
+      "sourceAAreaKm2": 214.3,
+      "sourceBAreaKm2": 226.352,
+      "intersectionKm2": 201.36,
+      "iou": 0.84148,
+      "symmetricDiffKm2": 37.933
+    },
+    "hdxCodAb_vs_geoBoundariesAdm4Dissolved": {
+      "sourceAAreaKm2": 214.3,
+      "sourceBAreaKm2": 214.617,
+      "intersectionKm2": 205.142,
+      "iou": 0.91674,
+      "symmetricDiffKm2": 18.632
+    }
+  },
+  "demInspection": [
+    {
+      "file": "Copernicus_DSM_COG_10_N22_00_E091_00_DEM.tif",
+      "crs": "EPSG:4326",
+      "width": 3600,
+      "height": 3600,
+      "count": 1,
+      "dtype": "float32",
+      "nodata": null,
+      "res": [
+        0.0002777777777777778,
+        0.0002777777777777778
+      ],
+      "bounds": [
+        90.99986111111112,
+        22.000138888888888,
+        91.99986111111112,
+        23.000138888888888
+      ],
+      "tags": {
+        "AREA_OR_POINT": "Point"
+      }
+    },
+    {
+      "file": "Copernicus_DSM_COG_10_N23_00_E091_00_DEM.tif",
+      "crs": "EPSG:4326",
+      "width": 3600,
+      "height": 3600,
+      "count": 1,
+      "dtype": "float32",
+      "nodata": null,
+      "res": [
+        0.0002777777777777778,
+        0.0002777777777777778
+      ],
+      "bounds": [
+        90.99986111111112,
+        23.000138888888888,
+        91.99986111111112,
+        24.000138888888888
+      ],
+      "tags": {
+        "AREA_OR_POINT": "Point"
+      }
+    }
+  ],
+  "reprojectedCounts": {
+    "roads": 6749,
+    "rails": 36,
+    "water_polys": 2048,
+    "waterways": 145,
+    "buildings": 15658,
+    "landuse": 788,
+    "trees": 18,
+    "barriers": 0,
+    "lamps": 0,
+    "pois": 154,
+    "places": 11
+  },
+  "clippedCounts": {
+    "roads_clipped.gpkg": {
+      "input": 6749,
+      "kept": 4681,
+      "inUpazila": 3610,
+      "inBufferOnly": 1071
+    },
+    "rails_clipped.gpkg": {
+      "input": 36,
+      "kept": 32,
+      "inUpazila": 24,
+      "inBufferOnly": 8
+    },
+    "water_polys_clipped.gpkg": {
+      "input": 2048,
+      "kept": 728,
+      "inUpazila": 528,
+      "inBufferOnly": 200
+    },
+    "waterways_clipped.gpkg": {
+      "input": 145,
+      "kept": 88,
+      "inUpazila": 61,
+      "inBufferOnly": 27
+    },
+    "buildings_clipped.gpkg": {
+      "input": 15658,
+      "kept": 15657,
+      "inUpazila": 15656,
+      "inBufferOnly": 1
+    },
+    "landuse_clipped.gpkg": {
+      "input": 788,
+      "kept": 427,
+      "inUpazila": 309,
+      "inBufferOnly": 118
+    },
+    "trees_clipped.gpkg": {
+      "input": 18,
+      "kept": 18,
+      "inUpazila": 18,
+      "inBufferOnly": 0
+    },
+    "barriers_clipped.gpkg": {
+      "input": 0,
+      "kept": 0,
+      "inUpazila": 0,
+      "inBufferOnly": 0
+    },
+    "lamps_clipped.gpkg": {
+      "input": 0,
+      "kept": 0,
+      "inUpazila": 0,
+      "inBufferOnly": 0
+    },
+    "pois_clipped.gpkg": {
+      "input": 154,
+      "kept": 154,
+      "inUpazila": 154,
+      "inBufferOnly": 0
+    },
+    "places_clipped.gpkg": {
+      "input": 11,
+      "kept": 8,
+      "inUpazila": 6,
+      "inBufferOnly": 2
+    }
+  },
+  "exportSummary": {
+    "generatedAt": "2026-12-24T22:09:37+00:00",
+    "terrainChunks": 1257,
+    "verticalSliceChunks": 36,
+    "sliceTotals": {
+      "roads": 804,
+      "rails": 34,
+      "buildings": 10897,
+      "buildingsVerifiedHeight": 3,
+      "buildingsLevelsEstimated": 169,
+      "buildingsClassEstimated": 10725,
+      "waterPolys": 88,
+      "waterways": 11,
+      "landuse": 71,
+      "trees": 0,
+      "barriers": 0,
+      "lamps": 0,
+      "pois": 117
+    },
+    "overviewCounts": {
+      "majorRoads": 144,
+      "rails": 32,
+      "water": 661,
+      "pois": 154,
+      "places": 8
+    }
+  },
+  "warnings": [],
+  "honestyStatement": "Ordinary building heights lacking OSM height tags are explicitly labeled 'estimated_from_osm_levels' or 'estimated_from_class'. Survey of Bangladesh / NSDI and LGED vector datasets are not yet acquired and are tracked as pending manual steps. No buildings, roads, or boundaries have been fabricated."
+}

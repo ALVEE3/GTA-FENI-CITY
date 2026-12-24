@@ -1,0 +1,134 @@
+{
+  "schemaVersion": "1.0.0",
+  "worldVersion": "0.1.0-vertical-slice",
+  "generatedAt": "2026-12-24T22:09:38+00:00",
+  "projectId": "feni-sadar",
+  "projectName": "Feni Sadar — Real-World 1:1 Open-World",
+  "coverage": {
+    "scope": "Full Upazila boundary + DEM terrain index + overview vectors; high-detail buildings/roads/landuse/POIs exported for Feni Town Centre vertical slice.",
+    "officialAreaKm2": 214.3,
+    "streamingBufferMeters": 1000,
+    "subdivisionsCount": 13,
+    "subdivisionsNames": [
+      "Baligaon",
+      "Dhalia",
+      "Dharmapur",
+      "Farhadnagar",
+      "Fazilpur",
+      "Feni Paurashava",
+      "Kalidah",
+      "Kazirbag",
+      "Lemua",
+      "Matabi",
+      "Panchgachhiya",
+      "Sanua",
+      "Sarishadi"
+    ]
+  },
+  "coordinateSystem": {
+    "projectedCrs": "EPSG:32646",
+    "projectedCrsName": "WGS 84 / UTM zone 46N",
+    "sobReferenceCrsName": "BUTM 2010 (Survey of Bangladesh, WGS84 datum, CM 90E)",
+    "verticalDatum": "EGM2008 (EPSG:3855, Copernicus DEM GLO-30 orthometric)",
+    "units": "meters",
+    "scaleRatio": "1:1 (1 Babylon unit = 1 metre)",
+    "axisConvention": {
+      "east": "+X",
+      "west": "-X",
+      "north": "-Z",
+      "south": "+Z",
+      "up": "+Y",
+      "formula": "X = E - E0; Y = H - H0; Z = -(N - N0)"
+    },
+    "origin": {
+      "E0": 335884.964,
+      "N0": 2546081.274,
+      "H0": 9.7,
+      "lat": 23.0150374,
+      "lon": 91.3985574
+    }
+  },
+  "spawn": {
+    "anchorLabel": "Trunk Road / Zero Point public road reference (to be snapped to verified OSM walkable/road geometry)",
+    "anchorWgs84": {
+      "lat": 23.0156,
+      "lon": 91.3976
+    },
+    "snapDistanceMeters": 116.24,
+    "snappedRoadSource": "osm",
+    "snappedRoadSourceId": "osm:way/584749545",
+    "snappedRoadClass": "residential_street",
+    "snappedRoadName": "Hazi Fazal Master Lane",
+    "insideOfficialUpazila": true,
+    "elevationMetersEgm2008": 9.7,
+    "method": "Nearest verified public OSM road centerline (non-bridge, non-tunnel) inside official HDX COD-AB Upazila boundary; elevation sampled bilinearly from Copernicus DEM GLO-30."
+  },
+  "terrain": {
+    "indexUrl": "terrain/terrain-index.json",
+    "chunkSizeMeters": 512,
+    "gridSize": 65,
+    "stats": {
+      "source": "Copernicus DEM GLO-30 (COG, 1 arc-sec)",
+      "sourceCrs": "EPSG:4326",
+      "projectedCrs": "EPSG:32646",
+      "pixelSizeMeters": 30.0,
+      "gridWidth": 785,
+      "gridHeight": 680,
+      "boundsUtm46n": [
+        325170.0,
+        2532960.0,
+        348720.0,
+        2553360.0
+      ],
+      "upazilaElevation": {
+        "minM": 1.25,
+        "maxM": 26.27,
+        "meanM": 7.55,
+        "medianM": 6.87,
+        "p5M": 4.31,
+        "p95M": 12.52
+      },
+      "bufferedElevation": {
+        "minM": 1.0,
+        "maxM": 44.45,
+        "meanM": 7.53
+      }
+    }
+  },
+  "chunks": {
+    "indexUrl": "chunks/index.json",
+    "chunkSizeMeters": 512,
+    "verticalSliceHalfExtentMeters": 1536,
+    "verticalSliceTotals": {
+      "roads": 804,
+      "rails": 34,
+      "buildings": 10897,
+      "buildingsVerifiedHeight": 3,
+      "buildingsLevelsEstimated": 169,
+      "buildingsClassEstimated": 10725,
+      "waterPolys": 88,
+      "waterways": 11,
+      "landuse": 71,
+      "trees": 0,
+      "barriers": 0,
+      "lamps": 0,
+      "pois": 117
+    }
+  },
+  "boundaries": {
+    "upazilaUrl": "boundaries/upazila.json",
+    "unionsUrl": "boundaries/unions.json",
+    "bufferUrl": "boundaries/buffer.json",
+    "osmCrossCheckUrl": "boundaries/osm_crosscheck.json"
+  },
+  "overviewUrl": "overview.json",
+  "provenanceUrl": "provenance/provenance.json",
+  "qcReportUrl": "provenance/qc_report.json",
+  "previewImageUrl": "gis-preview.png",
+  "attributionRequired": [
+    "Bangladesh Bureau of Statistics (BBS) / OCHA ROAP via HDX COD-AB (CC BY-IGO)",
+    "geoBoundaries BGD ADM3 & ADM4 (BBS / OCHA ROAP, CC BY 3.0 IGO)",
+    "© OpenStreetMap contributors (ODbL 1.0)",
+    "Copernicus DEM GLO-30 — WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH"
+  ]
+}

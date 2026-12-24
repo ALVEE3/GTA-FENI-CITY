@@ -1,319 +1,303 @@
 import './style.css';
-import * as THREE from 'three';
-import { unproject } from './map/projection';
-import { getUrbanMaterials } from './map/textures';
-import type { MapOverview, TileIndex } from './map/types';
-import { WorldStreamer } from './map/worldStreamer';
-import { CarController } from './player/carController';
-import { DroneController } from './player/droneController';
-import { MapUI } from './ui/mapUI';
-import { buildFeniHeroLandmarks } from './world/landmarks';
-import { TrafficSystem } from './world/trafficSystem';
+import { GameEngine } from './engine/GameEngine';
+import { PlayerCamera } from './player/PlayerCamera';
+import { PlayerController } from './player/PlayerController';
+import { AudioSystem } from './systems/AudioSystem';
+import { DiscoverySystem } from './systems/DiscoverySystem';
+import { InteractionSystem } from './systems/InteractionSystem';
+import { DEFAULT_SETTINGS, SaveSystem } from './systems/SaveSystem';
+import { HUD } from './ui/HUD';
+import { MainMenu } from './ui/MainMenu';
+import { PauseMenu } from './ui/PauseMenu';
+import { SettingsMenu } from './ui/SettingsMenu';
+import { WorldMap } from './ui/WorldMap';
+import { validateOrigin } from './world/GeoCoordinates';
+import type {
+  BoundaryCollection,
+  ChunkIndex,
+  GameSettings,
+  TerrainIndex,
+  WorldManifest,
+  WorldOverview,
+} from './world/types';
+import { WorldManager } from './world/WorldManager';
 
-type TimePreset = 'day' | 'sunset' | 'night';
-
-const TIME_PRESETS: Record<
-  TimePreset,
-  {
-    label: string;
-    sky: number;
-    fog: number;
-    sunColor: number;
-    sunIntensity: number;
-    hemiSky: number;
-    hemiGround: number;
-    hemiIntensity: number;
-    sunOffset: [number, number, number];
-  }
-> = {
-  day: {
-    label: 'FENI DAYLIGHT',
-    sky: 0x8ec5ea,
-    fog: 0xb7d5e8,
-    sunColor: 0xfff4df,
-    sunIntensity: 2.3,
-    hemiSky: 0xd9efff,
-    hemiGround: 0x5c6654,
-    hemiIntensity: 0.9,
-    sunOffset: [110, 175, 95],
-  },
-  sunset: {
-    label: 'GOLDEN HOUR',
-    sky: 0xe68a65,
-    fog: 0xd99277,
-    sunColor: 0xffb366,
-    sunIntensity: 2.1,
-    hemiSky: 0xffbfa3,
-    hemiGround: 0x453b47,
-    hemiIntensity: 0.72,
-    sunOffset: [-170, 72, 110],
-  },
-  night: {
-    label: 'FENI NIGHT',
-    sky: 0x0c1122,
-    fog: 0x10162b,
-    sunColor: 0x7b96db,
-    sunIntensity: 0.55,
-    hemiSky: 0x263866,
-    hemiGround: 0x11131a,
-    hemiIntensity: 0.45,
-    sunOffset: [90, 140, -110],
-  },
-};
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+  return (await res.json()) as T;
+}
 
 async function bootstrap(): Promise<void> {
+  const canvas = document.getElementById('render-canvas') as HTMLCanvasElement;
+  const loadingScreen = document.getElementById('loading-screen')!;
   const loadingBar = document.getElementById('loading-bar')!;
   const loadingStatus = document.getElementById('loading-status')!;
-  const loadingScreen = document.getElementById('loading-screen')!;
-  const hudEl = document.getElementById('hud')!;
-  const baseUrl = import.meta.env.BASE_URL;
+  const loadingError = document.getElementById('loading-error')!;
+
+  const baseUrl = `${import.meta.env.BASE_URL}world/feni-sadar/`;
 
   try {
-    loadingBar.style.width = '30%';
-    loadingStatus.textContent = 'Generating realistic urban PBR textures...';
-    const urbanMats = getUrbanMaterials();
+    loadingBar.style.width = '18%';
+    loadingStatus.textContent = 'Detecting WebGPU / WebGL 2 renderer...';
+    const game = await GameEngine.create(canvas);
 
-    loadingBar.style.width = '55%';
-    loadingStatus.textContent = 'Loading Feni Sadar Upazila street network...';
+    loadingBar.style.width = '36%';
+    loadingStatus.textContent = 'Loading verified Feni Sadar manifest and boundaries...';
+    const manifest = await fetchJson<WorldManifest>(`${baseUrl}manifest.json`);
+    validateOrigin(manifest.coordinateSystem.origin);
 
-    const [overviewRes, indexRes] = await Promise.all([
-      fetch(`${baseUrl}map/feni-overview.json`),
-      fetch(`${baseUrl}map/tiles/index.json`),
+    const [terrainIndex, chunkIndex, upazila, unions, buffer, overview] = await Promise.all([
+      fetchJson<TerrainIndex>(`${baseUrl}${manifest.terrain.indexUrl}`),
+      fetchJson<ChunkIndex>(`${baseUrl}${manifest.chunks.indexUrl}`),
+      fetchJson<BoundaryCollection>(`${baseUrl}${manifest.boundaries.upazilaUrl}`),
+      fetchJson<BoundaryCollection>(`${baseUrl}${manifest.boundaries.unionsUrl}`),
+      fetchJson<BoundaryCollection>(`${baseUrl}${manifest.boundaries.bufferUrl}`),
+      fetchJson<WorldOverview>(`${baseUrl}${manifest.overviewUrl}`),
     ]);
 
-    if (!overviewRes.ok || !indexRes.ok) {
-      throw new Error('Map data not found. Run `npm run fetch-map` first.');
-    }
+    const saveSystem = new SaveSystem(manifest.worldVersion);
+    const saved = await saveSystem.load();
+    let settings: GameSettings = saved?.settings ?? { ...DEFAULT_SETTINGS };
 
-    const overview: MapOverview = await overviewRes.json();
-    const tileIndex: TileIndex = await indexRes.json();
+    game.applyPreset(settings.preset);
+    const audio = new AudioSystem();
+    audio.setVolume(settings.volume);
 
-    loadingBar.style.width = '82%';
-    loadingStatus.textContent = `Initializing textured 3D world (${tileIndex.tiles.length} streaming tiles)...`;
-
-    // Three.js Scene & Physically-Based Renderer
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      62,
-      window.innerWidth / window.innerHeight,
-      0.5,
-      1400
+    const world = new WorldManager(
+      game.scene,
+      baseUrl,
+      manifest,
+      terrainIndex,
+      chunkIndex,
+      game.shadowGenerator,
+      game.presetConfig.vegetationDensity
     );
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    document.getElementById('app')!.appendChild(renderer.domElement);
+    const discoveries = new DiscoverySystem();
+    if (saved) discoveries.hydrate(saved.discoveredLandmarks);
+    world.landmarks.setDiscoveredIds(discoveries.getIdSet());
 
-    // Realistic Outdoor Sun + Sky Hemisphere Lighting
-    const hemiLight = new THREE.HemisphereLight(0xd9efff, 0x5c6654, 0.9);
-    scene.add(hemiLight);
+    const spawnX = saved?.player.x ?? 0;
+    const spawnZ = saved?.player.z ?? 0;
 
-    const sunLight = new THREE.DirectionalLight(0xfff4df, 2.3);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
-    sunLight.shadow.camera.near = 10;
-    sunLight.shadow.camera.far = 520;
-    const shadowBound = 140;
-    sunLight.shadow.camera.left = -shadowBound;
-    sunLight.shadow.camera.right = shadowBound;
-    sunLight.shadow.camera.top = shadowBound;
-    sunLight.shadow.camera.bottom = -shadowBound;
-    sunLight.shadow.bias = -0.0005;
-    scene.add(sunLight);
-    scene.add(sunLight.target);
+    loadingBar.style.width = '60%';
+    loadingStatus.textContent = 'Streaming Copernicus DEM terrain and Feni town-centre chunks...';
+    await world.preloadAround(spawnX, spawnZ, (done, total) => {
+      loadingBar.style.width = `${60 + Math.round((done / total) * 35)}%`;
+    });
 
-    // World Streamer + Architectural Hero Landmarks + Local Feni AI Traffic
-    const streamer = new WorldStreamer(scene, overview, tileIndex, baseUrl);
-    const landmarkSystem = buildFeniHeroLandmarks(overview.landmarks);
-    scene.add(landmarkSystem.group);
+    const groundAtSpawn = world.sampleGroundHeight(spawnX, spawnZ);
+    const spawnY = saved?.player.y !== undefined ? Math.max(saved.player.y, groundAtSpawn.y) : groundAtSpawn.y;
+    world.terrain.setDebugVisible(settings.showDebug);
 
-    const traffic = new TrafficSystem(overview.roads, 65);
-    scene.add(traffic.group);
+    const camera = new PlayerCamera(game.scene, canvas);
+    camera.sensitivity = settings.mouseSensitivity;
+    camera.invertY = settings.invertY;
+    camera.distance = settings.cameraDistance;
+    camera.setFovDegrees(settings.fovDegrees);
+    game.scene.activeCamera = camera.camera;
 
-    // Spawn player car at Trunk Road / Zero Point + dockable aerial drone
-    const spawn = overview.landmarks[0] || { x: 0, z: 0 };
-    const car = new CarController(spawn.x, spawn.z);
-    scene.add(car.group);
+    const player = new PlayerController(
+      game.scene,
+      game.shadowGenerator,
+      spawnX,
+      spawnY,
+      spawnZ,
+      (surface, sprinting) => audio.playFootstep(surface, sprinting)
+    );
+    if (saved?.player.yaw) player.yaw = saved.player.yaw;
 
-    const drone = new DroneController();
-    scene.add(drone.group);
+    const hud = new HUD(manifest.coordinateSystem.origin);
+    const interactions = new InteractionSystem(world.landmarks, discoveries, (lm) => {
+      audio.playDiscoveryChime();
+      hud.showToast(`Discovered: ${lm.name}`);
+      void saveNow();
+    });
 
-    let vehicleMode: 'car' | 'drone' = 'car';
-    const modePill = document.getElementById('mode-pill')!;
-    const altReadout = document.getElementById('alt-readout')!;
-
-    const toggleVehicleMode = () => {
-      if (vehicleMode === 'car') {
-        vehicleMode = 'drone';
-        car.speed = 0;
-        drone.launchFrom(car.position.x, car.position.y, car.position.z, car.heading);
-        modePill.textContent = 'DRONE MODE [V]';
-        modePill.classList.add('drone-active');
-        altReadout.classList.remove('hidden');
-      } else {
-        vehicleMode = 'car';
-        drone.dock();
-        modePill.textContent = 'CAR MODE [V]';
-        modePill.classList.remove('drone-active');
-        altReadout.classList.add('hidden');
-      }
+    const saveNow = async () => {
+      await saveSystem.save({
+        player: { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw },
+        lastSafeSpawn: { x: 0, y: world.sampleGroundHeight(0, 0).y, z: 0 },
+        discoveredLandmarks: discoveries.getIds(),
+        settings,
+      });
     };
-    modePill.addEventListener('click', toggleVehicleMode);
 
-    let currentTime: TimePreset = 'day';
-    let sunOffset: [number, number, number] = TIME_PRESETS.day.sunOffset;
-    const timePill = document.getElementById('time-pill')!;
+    const worldMap = new WorldMap(manifest, upazila, unions, buffer, overview, (tx, tz, label) => {
+      const safe = world.sampleGroundHeight(tx, tz);
+      player.teleport(tx, safe.y + 0.2, tz);
+      world.update(tx, tz, 0, 0, 0.016);
+      hud.showToast(`Relocated: ${label}`);
+    });
 
-    const applyTimePreset = (preset: TimePreset) => {
-      currentTime = preset;
-      const cfg = TIME_PRESETS[preset];
-      sunOffset = cfg.sunOffset;
-      scene.background = new THREE.Color(cfg.sky);
-      scene.fog = new THREE.Fog(cfg.fog, 260, 1200);
-      sunLight.color.setHex(cfg.sunColor);
-      sunLight.intensity = cfg.sunIntensity;
-      hemiLight.color.setHex(cfg.hemiSky);
-      hemiLight.groundColor.setHex(cfg.hemiGround);
-      hemiLight.intensity = cfg.hemiIntensity;
-      const isNight = preset === 'night';
-      car.setNightMode(isNight);
-      drone.setNightMode(isNight);
-      urbanMats.setNightMode(isNight);
-      timePill.textContent = cfg.label;
+    let started = false;
+    let menuSubtitle = document.getElementById('menu-subtitle')!;
+    menuSubtitle.textContent =
+      `${manifest.coverage.officialAreaKm2} km² Upazila • ${manifest.coverage.subdivisionsCount} ADM4 subdivisions • ` +
+      `Renderer: ${game.backendDescription} • Spawn: ${manifest.spawn.snappedRoadName ?? manifest.spawn.snappedRoadClass}`;
+
+    const applySettings = (next: GameSettings) => {
+      settings = next;
+      game.applyPreset(settings.preset);
+      world.setGraphicsConfig(
+        game.shadowGenerator,
+        game.presetConfig.maxActiveRadiusChunks,
+        game.presetConfig.vegetationDensity
+      );
+      world.terrain.setDebugVisible(settings.showDebug);
+      camera.sensitivity = settings.mouseSensitivity;
+      camera.invertY = settings.invertY;
+      camera.distance = settings.cameraDistance;
+      camera.setFovDegrees(settings.fovDegrees);
+      audio.setVolume(settings.volume);
+      void saveNow();
     };
-    applyTimePreset('day');
+
+    const settingsMenu = new SettingsMenu(settings, applySettings);
+    const pauseMenu = new PauseMenu({
+      onResume: () => {
+        pauseMenu.setVisible(false);
+        audio.unlock();
+      },
+      onSettings: () => settingsMenu.setVisible(true),
+      onSave: () => {
+        void saveNow();
+        hud.showToast('Progress saved locally (IndexedDB).');
+      },
+      onRespawn: () => {
+        const g = world.sampleGroundHeight(0, 0);
+        player.teleport(0, g.y + 0.1, 0, 0);
+        pauseMenu.setVisible(false);
+        hud.showToast('Returned to verified Feni town-centre spawn.');
+      },
+      onResetSave: () => {
+        void saveSystem.reset();
+        discoveries.clear();
+        world.landmarks.setDiscoveredIds(new Set());
+        const g = world.sampleGroundHeight(0, 0);
+        player.teleport(0, g.y + 0.1, 0, 0);
+        pauseMenu.setVisible(false);
+        hud.showToast('Local save cleared.');
+      },
+    });
+
+    const mainMenu = new MainMenu(
+      () => {
+        started = true;
+        audio.unlock();
+        mainMenu.setVisible(false);
+        hud.setVisible(true);
+        hud.showToast(
+          saved
+            ? 'Resumed saved session.'
+            : `Spawned at ${manifest.spawn.snappedRoadName ?? manifest.spawn.snappedRoadClass} (${manifest.spawn.elevationMetersEgm2008.toFixed(1)} m)`
+        );
+      },
+      () => settingsMenu.setVisible(true)
+    );
 
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyT') {
-        const next: TimePreset =
-          currentTime === 'day' ? 'sunset' : currentTime === 'sunset' ? 'night' : 'day';
-        applyTimePreset(next);
-      } else if (e.code === 'KeyV') {
-        toggleVehicleMode();
-      } else if (e.code === 'KeyR') {
-        if (vehicleMode === 'drone') {
-          drone.teleport(spawn.x, spawn.z);
+      if (!started) return;
+      if (e.code === 'Escape') {
+        if (settingsMenu.isOpen) {
+          settingsMenu.setVisible(false);
+        } else if (worldMap.isOpen) {
+          worldMap.setOpen(false);
         } else {
-          car.teleport(spawn.x, spawn.z);
+          camera.releaseLock();
+          pauseMenu.setVisible(!pauseMenu.isOpen);
         }
+      } else if (e.code === 'KeyM' && !pauseMenu.isOpen && !settingsMenu.isOpen) {
+        camera.releaseLock();
+        worldMap.toggle();
+      } else if (e.code === 'KeyE' && !pauseMenu.isOpen && !settingsMenu.isOpen && !worldMap.isOpen) {
+        interactions.tryInteract(player.position.x, player.position.z);
       }
     });
-
-    // Map & Radar UI
-    const districtNameEl = document.getElementById('district-name')!;
-    const coordsEl = document.getElementById('coords-display')!;
-    const speedEl = document.getElementById('speed-value')!;
-    const statsEl = document.getElementById('stats-mini')!;
-
-    const mapUI = new MapUI(overview, (x, z, label) => {
-      if (vehicleMode === 'drone') {
-        drone.teleport(x, z);
-      } else {
-        car.teleport(x, z);
-      }
-      districtNameEl.textContent = label.toUpperCase();
-    });
-
-    streamer.update(car.position.x, car.position.z);
 
     loadingBar.style.width = '100%';
+    loadingStatus.textContent = 'Ready.';
     setTimeout(() => {
       loadingScreen.classList.add('hidden');
-      hudEl.classList.remove('hidden');
-    }, 250);
+      mainMenu.setVisible(true);
+    }, 180);
 
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    // Main loop
-    let lastTime = performance.now();
-    let frameCount = 0;
-    let fpsAccum = 0;
-    let currentFps = 60;
-
-    const animate = (now: number) => {
-      requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-
-      frameCount++;
-      fpsAccum += dt;
-      if (fpsAccum >= 0.5) {
-        currentFps = Math.round(frameCount / fpsAccum);
-        frameCount = 0;
-        fpsAccum = 0;
-      }
-
-      if (vehicleMode === 'drone') {
-        drone.update(dt, mapUI.isOpen, landmarkSystem.getFlyoverElevation);
-        drone.updateCamera(camera, dt);
-      } else {
-        car.update(dt, streamer.activeColliders, mapUI.isOpen, landmarkSystem.getFlyoverElevation);
-        car.updateCamera(camera, dt);
-      }
-
-      const activePos = vehicleMode === 'drone' ? drone.position : car.position;
-      const activeHeading = vehicleMode === 'drone' ? drone.heading : car.heading;
-      const activeSpeed = vehicleMode === 'drone' ? drone.speed : car.speed;
-
-      streamer.update(activePos.x, activePos.z);
-      if (!mapUI.isOpen) {
-        traffic.update(dt, landmarkSystem.getFlyoverElevation);
-      }
-
-      // Keep directional sun shadow frustum centered around active vehicle
-      sunLight.position.set(
-        activePos.x + sunOffset[0],
-        sunOffset[1],
-        activePos.z + sunOffset[2]
-      );
-      sunLight.target.position.set(activePos.x, 0, activePos.z);
-
-      // Subtle animated water ripples on Raja Jhir Dighi & Bijoy Singh Dighi
-      urbanMats.waterNormalMap.offset.x += dt * 0.03;
-      urbanMats.waterNormalMap.offset.y += dt * 0.02;
-
-      // Update HUD
-      const kmh = Math.round(Math.abs(activeSpeed) * 3.6);
-      speedEl.textContent = String(kmh);
-      if (vehicleMode === 'drone') {
-        altReadout.textContent = `• ALT ${Math.round(drone.position.y)}M`;
-      }
-      statsEl.textContent = `Tiles: ${streamer.loadedCount} • FPS: ${currentFps}`;
-
-      const { lat, lon } = unproject(
-        activePos.x,
-        activePos.z,
-        overview.origin.lat,
-        overview.origin.lon
-      );
-      coordsEl.textContent = `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
-
-      const nearest = mapUI.getNearestLandmark(activePos.x, activePos.z);
-      if (nearest) {
-        districtNameEl.textContent = `${nearest.name} • FENI SADAR`;
-      }
-
-      mapUI.drawRadar(activePos.x, activePos.z, activeHeading);
-      if (mapUI.isOpen) {
-        mapUI.drawFullMap(activePos.x, activePos.z);
-      }
-
-      renderer.render(scene, camera);
+    // Expose read-only runtime diagnostics handle for automated verification & profiling
+    (window as unknown as Record<string, unknown>).__FENI_WORLD__ = {
+      manifest,
+      backend: game.backend,
+      getState: () => ({
+        x: player.position.x,
+        y: player.position.y,
+        z: player.position.z,
+        chunksLoaded: world.loadedChunkCount,
+        terrainChunks: world.terrain.loadedCount,
+        fps: game.getFps(),
+        discovered: discoveries.count,
+      }),
     };
 
-    requestAnimationFrame(animate);
+    let autosaveTimer = 0;
+    let lastNow = performance.now();
+
+    game.engine.runRenderLoop(() => {
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      lastNow = now;
+
+      const isPaused = !started || pauseMenu.isOpen || settingsMenu.isOpen || worldMap.isOpen;
+      player.update(dt, camera, world, isPaused);
+      camera.update(dt, player.position, world);
+      game.updateFocus(player.position);
+      world.update(player.position.x, player.position.z, player.moveDirection.x, player.moveDirection.z, dt);
+
+      if (started && !isPaused) {
+        autosaveTimer += dt;
+        if (autosaveTimer >= 15) {
+          autosaveTimer = 0;
+          void saveNow();
+        }
+      }
+
+      if (started) {
+        const prompt = isPaused ? null : interactions.getPrompt(player.position.x, player.position.z);
+        hud.update({
+          x: player.position.x,
+          y: player.position.y,
+          z: player.position.z,
+          yaw: player.yaw,
+          fps: game.getFps(),
+          drawCalls: game.getDrawCallEstimate(),
+          chunksLoaded: world.loadedChunkCount,
+          terrainChunks: world.terrain.loadedCount,
+          pendingChunks: world.pendingLoadCount,
+          backend: game.backend,
+          discoveredCount: discoveries.count,
+          surface: player.currentSurface,
+          prompt,
+          nearestPlace: worldMap.getNearestPlaceLabel(player.position.x, player.position.z),
+          showDebug: settings.showDebug,
+        });
+        worldMap.drawMinimap(player.position.x, player.position.z, player.yaw);
+        if (worldMap.isOpen) {
+          worldMap.drawFullMap(
+            player.position.x,
+            player.position.z,
+            player.yaw,
+            discoveries.getIdSet(),
+            world.getActiveChunkKeys()
+          );
+        }
+      }
+
+      game.scene.render();
+    });
   } catch (err) {
-    loadingStatus.textContent = `Error: ${(err as Error).message}`;
-    loadingBar.style.background = '#ff4757';
+    console.error('[FeniSadar] Fatal bootstrap error:', err);
+    loadingStatus.textContent = 'Initialization failed';
+    loadingError.classList.remove('hidden');
+    loadingError.textContent = (err as Error).message;
   }
 }
 

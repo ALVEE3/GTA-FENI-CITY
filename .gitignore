@@ -1,5 +1,15 @@
 # Dependencies
 node_modules/
+.venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Raw / intermediate GIS downloads (re-acquired via scripts/gis/acquire_data.py)
+data/raw/
+data/intermediate/
 
 # Build outputs
 dist/
