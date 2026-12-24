@@ -28,7 +28,7 @@ export class PlayerCamera {
     this.camera = new FreeCamera('thirdPersonCam', new Vector3(0, 5, 8), scene);
     this.camera.fov = (62 * Math.PI) / 180;
     this.camera.minZ = 0.25;
-    this.camera.maxZ = 1800;
+    this.camera.maxZ = 3400;
 
     canvas.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
@@ -48,6 +48,11 @@ export class PlayerCamera {
 
   setFovDegrees(deg: number): void {
     this.camera.fov = (Math.max(45, Math.min(95, deg)) * Math.PI) / 180;
+  }
+
+  snapToTarget(playerPos: Vector3): void {
+    this.currentPos.set(0, 0, 0);
+    this.targetLook.set(playerPos.x, playerPos.y + 1.58, playerPos.z);
   }
 
   requestLock(): void {

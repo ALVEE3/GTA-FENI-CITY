@@ -1,11 +1,11 @@
 {
   "schemaVersion": "1.0.0",
-  "worldVersion": "0.1.0-vertical-slice",
-  "generatedAt": "2026-12-24T22:09:38+00:00",
+  "worldVersion": "0.2.0-full-upazila",
+  "generatedAt": "2026-12-24T22:47:10+00:00",
   "projectId": "feni-sadar",
   "projectName": "Feni Sadar — Real-World 1:1 Open-World",
   "coverage": {
-    "scope": "Full Upazila boundary + DEM terrain index + overview vectors; high-detail buildings/roads/landuse/POIs exported for Feni Town Centre vertical slice.",
+    "scope": "Full Feni Sadar Upazila + 1 km buffer: DEM terrain, boundaries, OSM + LGED deduplicated roads/POIs, buildings, water, and landuse streamed in 512 m chunks.",
     "officialAreaKm2": 214.3,
     "streamingBufferMeters": 1000,
     "subdivisionsCount": 13,
@@ -100,19 +100,21 @@
     "chunkSizeMeters": 512,
     "verticalSliceHalfExtentMeters": 1536,
     "verticalSliceTotals": {
-      "roads": 804,
-      "rails": 34,
-      "buildings": 10897,
-      "buildingsVerifiedHeight": 3,
-      "buildingsLevelsEstimated": 169,
-      "buildingsClassEstimated": 10725,
-      "waterPolys": 88,
-      "waterways": 11,
-      "landuse": 71,
-      "trees": 0,
+      "roads": 12512,
+      "roadsOsm": 8191,
+      "roadsLged": 4321,
+      "rails": 196,
+      "buildings": 78969,
+      "buildingsVerifiedHeight": 4,
+      "buildingsLevelsEstimated": 266,
+      "buildingsClassEstimated": 78699,
+      "waterPolys": 1004,
+      "waterways": 497,
+      "landuse": 860,
+      "trees": 381,
       "barriers": 0,
       "lamps": 0,
-      "pois": 117
+      "pois": 358
     }
   },
   "boundaries": {
@@ -129,6 +131,7 @@
     "Bangladesh Bureau of Statistics (BBS) / OCHA ROAP via HDX COD-AB (CC BY-IGO)",
     "geoBoundaries BGD ADM3 & ADM4 (BBS / OCHA ROAP, CC BY 3.0 IGO)",
     "© OpenStreetMap contributors (ODbL 1.0)",
+    "Local Government Engineering Department (LGED) via HDX (legacy HR.info terms — rural roads, education & health POIs)",
     "Copernicus DEM GLO-30 — WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH"
   ]
 }

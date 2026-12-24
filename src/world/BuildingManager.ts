@@ -2,10 +2,9 @@ import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGener
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { Vector2 } from '@babylonjs/core/Maths/math.vector';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { PolygonMeshBuilder } from '@babylonjs/core/Meshes/polygonMesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import earcut from 'earcut';
 import type { BuildingCollider, BuildingFeature, Vec2 } from './types';
@@ -39,10 +38,95 @@ export function pointInPolygonWithHoles(x: number, z: number, outer: Vec2[], hol
   return true;
 }
 
+interface GeomBuffer {
+  pos: number[];
+  norm: number[];
+  uv: number[];
+  idx: number[];
+}
+
+function createBuffer(): GeomBuffer {
+  return { pos: [], norm: [], uv: [], idx: [] };
+}
+
+function appendWallRing(
+  buf: GeomBuffer,
+  ring: Vec2[],
+  yBottom: number,
+  yTop: number,
+  bayWidthM: number,
+  floorHeightM: number,
+  flipNormal: boolean
+): void {
+  const n = ring.length;
+  if (n < 3) return;
+  let uDist = 0;
+  const vTop = (yTop - yBottom) / floorHeightM;
+
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i];
+    const [x1, z1] = ring[(i + 1) % n];
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const edgeLen = Math.hypot(dx, dz);
+    if (edgeLen < 0.05) continue;
+
+    // In Babylon (X=East, Z=South), rings exported CCW in (E, N) invert to CW in (X, Z),
+    // so outward horizontal normal is (-dz, +dx).
+    let nx = -dz / edgeLen;
+    let nz = dx / edgeLen;
+    if (flipNormal) {
+      nx = -nx;
+      nz = -nz;
+    }
+
+    const u0 = uDist / bayWidthM;
+    const u1 = (uDist + edgeLen) / bayWidthM;
+    uDist += edgeLen;
+
+    const base = buf.pos.length / 3;
+    buf.pos.push(x0, yBottom, z0, x1, yBottom, z1, x1, yTop, z1, x0, yTop, z0);
+    buf.norm.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+    buf.uv.push(u0, 0, u1, 0, u1, vTop, u0, vTop);
+    buf.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+}
+
+function appendRoofCap(buf: GeomBuffer, outer: Vec2[], holes: Vec2[][], yTop: number): void {
+  const flatCoords: number[] = [];
+  const holeIndices: number[] = [];
+
+  for (const [x, z] of outer) flatCoords.push(x, z);
+  for (const h of holes) {
+    if (h.length < 3) continue;
+    holeIndices.push(flatCoords.length / 2);
+    for (const [x, z] of h) flatCoords.push(x, z);
+  }
+
+  const tris = earcut(flatCoords, holeIndices.length > 0 ? holeIndices : undefined, 2);
+  if (tris.length < 3) return;
+
+  const base = buf.pos.length / 3;
+  const vertCount = flatCoords.length / 2;
+  for (let i = 0; i < vertCount; i++) {
+    const x = flatCoords[i * 2];
+    const z = flatCoords[i * 2 + 1];
+    buf.pos.push(x, yTop, z);
+    buf.norm.push(0, 1, 0);
+    buf.uv.push(x * 0.125, z * 0.125);
+  }
+  for (let i = 0; i < tris.length; i += 3) {
+    buf.idx.push(base + tris[i], base + tris[i + 1], base + tris[i + 2]);
+  }
+}
+
 /**
- * Extrudes validated OSM building footprints (including multipolygons and courtyard holes)
- * into varied Bangladeshi urban/semi-urban architectural massing with procedural window facades.
- * Preserves sourceId, heightSource (verified vs estimated), and confidence in mesh.metadata.
+ * Generates batched building geometry per chunk with:
+ * - True metre-scaled facade UVs (no stretched windows across wide or narrow walls)
+ * - Clean separate weathered-concrete rooftop caps (no windows on roofs)
+ * - 2.5 m foundation skirts anchored into sloping DEM terrain
+ * - Multipolygon & courtyard hole support via earcut
+ * - One merged draw call per material bucket per chunk (plus exact BuildingCollider polygons)
  */
 export class BuildingManager {
   private readonly scene: Scene;
@@ -50,52 +134,60 @@ export class BuildingManager {
   private readonly commMats: PBRMaterial[] = [];
   private readonly mosqueMat: PBRMaterial;
   private readonly roofMat: PBRMaterial;
+  private readonly shedMat: PBRMaterial;
 
   constructor(scene: Scene) {
     this.scene = scene;
 
-    // Locally appropriate tropical concrete/plaster palettes (terracotta, cream, sage, muted ochre, concrete)
+    // 4 window bays wide (12 m repeat), 4 floors tall (12.8 m repeat => 3.2 m / floor)
     const resPalettes: Array<[string, string]> = [
-      ['#d6ccb8', '#3c4a55'],
-      ['#cbbba4', '#40484e'],
-      ['#d9d2c7', '#435059'],
-      ['#c8b09a', '#39434c'],
-      ['#c6ccc2', '#3c4a46'],
-      ['#b8bec2', '#323c45'],
+      ['#d6ccb8', '#33424d'],
+      ['#cbbba4', '#394248'],
+      ['#d9d2c7', '#3a4a54'],
+      ['#c9ad96', '#333d46'],
+      ['#c5ccc0', '#34443f'],
+      ['#b7bec2', '#2e3841'],
     ];
     for (let i = 0; i < resPalettes.length; i++) {
       const mat = new PBRMaterial(`bldg_res_${i}`, scene);
-      mat.albedoTexture = this.createFacadeTexture(`resFac_${i}`, resPalettes[i][0], resPalettes[i][1], 4, 4);
-      mat.roughness = 0.86;
-      mat.metallic = 0.04;
+      mat.albedoTexture = this.createFacadeTexture(`resFac_${i}`, resPalettes[i][0], resPalettes[i][1], 4, 4, false);
+      mat.roughness = 0.87;
+      mat.metallic = 0.03;
       mat.backFaceCulling = false;
       this.resMats.push(mat);
     }
 
     const commPalettes: Array<[string, string]> = [
-      ['#d4dce3', '#27445c'],
-      ['#dfd8cc', '#2e4a5e'],
-      ['#c9d2cf', '#23404f'],
+      ['#cfd8e0', '#1f3b52'],
+      ['#ddd5c8', '#274459'],
+      ['#c7d1cd', '#1d3a47'],
     ];
     for (let i = 0; i < commPalettes.length; i++) {
       const mat = new PBRMaterial(`bldg_comm_${i}`, scene);
-      mat.albedoTexture = this.createFacadeTexture(`commFac_${i}`, commPalettes[i][0], commPalettes[i][1], 6, 5);
-      mat.roughness = 0.65;
-      mat.metallic = 0.14;
+      mat.albedoTexture = this.createFacadeTexture(`commFac_${i}`, commPalettes[i][0], commPalettes[i][1], 4, 4, true);
+      mat.roughness = 0.62;
+      mat.metallic = 0.16;
       mat.backFaceCulling = false;
       this.commMats.push(mat);
     }
 
     this.mosqueMat = new PBRMaterial('bldg_mosque', scene);
-    this.mosqueMat.albedoColor = new Color3(0.92, 0.94, 0.9);
+    this.mosqueMat.albedoColor = new Color3(0.92, 0.94, 0.91);
     this.mosqueMat.roughness = 0.72;
-    this.mosqueMat.metallic = 0.05;
+    this.mosqueMat.metallic = 0.04;
     this.mosqueMat.backFaceCulling = false;
 
+    this.shedMat = new PBRMaterial('bldg_shed', scene);
+    this.shedMat.albedoColor = new Color3(0.62, 0.59, 0.55);
+    this.shedMat.roughness = 0.92;
+    this.shedMat.metallic = 0.15;
+    this.shedMat.backFaceCulling = false;
+
     this.roofMat = new PBRMaterial('bldg_roof', scene);
-    this.roofMat.albedoColor = new Color3(0.58, 0.56, 0.52);
-    this.roofMat.roughness = 0.94;
+    this.roofMat.albedoTexture = this.createRoofTexture();
+    this.roofMat.roughness = 0.95;
     this.roofMat.metallic = 0.0;
+    this.roofMat.backFaceCulling = false;
   }
 
   buildChunkBuildings(
@@ -105,24 +197,28 @@ export class BuildingManager {
   ): { meshes: Mesh[]; colliders: BuildingCollider[] } {
     const meshes: Mesh[] = [];
     const colliders: BuildingCollider[] = [];
-    const byMaterial = new Map<PBRMaterial, Mesh[]>();
+    const wallBuckets = new Map<PBRMaterial, GeomBuffer>();
+    const roofBuf = createBuffer();
     const domesToMerge: Mesh[] = [];
 
-    const pushToBucket = (mat: PBRMaterial, mesh: Mesh) => {
-      let arr = byMaterial.get(mat);
-      if (!arr) {
-        arr = [];
-        byMaterial.set(mat, arr);
+    const getBucket = (mat: PBRMaterial): GeomBuffer => {
+      let b = wallBuckets.get(mat);
+      if (!b) {
+        b = createBuffer();
+        wallBuckets.set(mat, b);
       }
-      arr.push(mesh);
+      return b;
     };
 
-    const FOUNDATION_SKIRT_M = 2.5; // extends walls into sloping ground so no corner hovers
+    const FOUNDATION_SKIRT_M = 2.5;
+    const FLOOR_TILE_M = 12.8; // 4 floors per texture height (3.2 m/floor)
+    const BAY_TILE_M = 14.0; // 4 window bays per texture width (3.5 m/bay)
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       const seed = hashStr(b.id);
       const isMosque = b.bc === 'mosque';
+      const isShed = ['shed', 'hut', 'kiosk', 'garage', 'roof', 'ruins', 'farm_auxiliary'].includes(b.bc);
       const isComm = [
         'commercial',
         'retail',
@@ -141,9 +237,12 @@ export class BuildingManager {
 
       const mat = isMosque
         ? this.mosqueMat
+        : isShed
+        ? this.shedMat
         : isComm
         ? this.commMats[seed % this.commMats.length]
         : this.resMats[seed % this.resMats.length];
+      const wallBuf = getBucket(mat);
 
       for (let p = 0; p < b.polys.length; p++) {
         const ring = b.polys[p];
@@ -159,78 +258,62 @@ export class BuildingManager {
           if (z < minZ) minZ = z;
           if (z > maxZ) maxZ = z;
         }
-        // Skip microscopic slivers (< 1.2 m wide)
         if (maxX - minX < 1.2 || maxZ - minZ < 1.2) continue;
 
-        try {
-          const outer = ring.outer.map(([x, z]) => new Vector2(x, z));
-          const builder = new PolygonMeshBuilder(`b_${chunkKey}_${i}_${p}`, outer, this.scene, earcut);
-          for (const h of ring.holes) {
-            if (h.length >= 3) builder.addHole(h.map(([x, z]) => new Vector2(x, z)));
-          }
-          // PolygonMeshBuilder extrudes downward from y=0 to y=-depth; top sits at exact baseY + h
-          // while the bottom sinks FOUNDATION_SKIRT_M into sloping terrain to eliminate floating corners.
-          const h = Math.max(2.6, Math.min(85, b.h));
-          const mesh = builder.build(false, h + FOUNDATION_SKIRT_M);
-          mesh.position.y = b.baseY + h;
-          mesh.material = mat;
-          mesh.bakeCurrentTransformIntoVertices();
-          pushToBucket(mat, mesh);
+        const h = Math.max(2.6, Math.min(85, b.h));
+        const yBottom = b.baseY - FOUNDATION_SKIRT_M;
+        const yTop = b.baseY + h;
 
-          // Procedural dome accent strictly on tagged mosque buildings
-          if (isMosque && maxX - minX >= 6 && maxZ - minZ >= 6) {
-            const domeR = Math.min(4.2, Math.min(maxX - minX, maxZ - minZ) * 0.28);
-            const dome = CreateSphere(
-              `mosque_dome_${chunkKey}_${i}_${p}`,
-              { diameter: domeR * 2, segments: 12, slice: 0.55 },
-              this.scene
-            );
-            dome.position.set((minX + maxX) * 0.5, b.baseY + h - 0.15, (minZ + maxZ) * 0.5);
-            dome.material = this.mosqueMat;
-            dome.bakeCurrentTransformIntoVertices();
-            domesToMerge.push(dome);
-          }
-
-          colliders.push({
-            id: b.id,
-            minX,
-            maxX,
-            minZ,
-            maxZ,
-            outer: ring.outer,
-            holes: ring.holes,
-            minY: b.baseY - FOUNDATION_SKIRT_M,
-            maxY: b.baseY + h,
-          });
-        } catch {
-          // Skip invalid clipped footprint polygon cleanly
+        appendWallRing(wallBuf, ring.outer, yBottom, yTop, BAY_TILE_M, FLOOR_TILE_M, false);
+        for (const hole of ring.holes) {
+          appendWallRing(wallBuf, hole, yBottom, yTop, BAY_TILE_M, FLOOR_TILE_M, true);
         }
+
+        try {
+          appendRoofCap(roofBuf, ring.outer, ring.holes, yTop);
+        } catch {
+          // Ignore degenerate roof sliver
+        }
+
+        if (isMosque && maxX - minX >= 6 && maxZ - minZ >= 6) {
+          const domeR = Math.min(4.2, Math.min(maxX - minX, maxZ - minZ) * 0.28);
+          const dome = CreateSphere(
+            `mosque_dome_${chunkKey}_${i}_${p}`,
+            { diameter: domeR * 2, segments: 12, slice: 0.55 },
+            this.scene
+          );
+          dome.position.set((minX + maxX) * 0.5, yTop - 0.15, (minZ + maxZ) * 0.5);
+          dome.material = this.mosqueMat;
+          dome.bakeCurrentTransformIntoVertices();
+          domesToMerge.push(dome);
+        }
+
+        colliders.push({
+          id: b.id,
+          minX,
+          maxX,
+          minZ,
+          maxZ,
+          outer: ring.outer,
+          holes: ring.holes,
+          minY: yBottom,
+          maxY: yTop,
+        });
       }
     }
 
-    // Merge buildings per material within the chunk to collapse hundreds of draw calls into ~6-10
     let groupIdx = 0;
-    for (const [mat, group] of byMaterial.entries()) {
-      const merged =
-        group.length === 1
-          ? group[0]
-          : Mesh.MergeMeshes(group, true, true, undefined, false, false);
-      if (!merged) continue;
-      merged.name = `bldg_merged_${chunkKey}_${groupIdx++}`;
-      merged.material = mat;
-      merged.receiveShadows = true;
-      merged.isPickable = false;
-      merged.freezeWorldMatrix();
-      merged.metadata = {
-        kind: 'building_chunk_batch',
-        chunkKey,
-        mergedCount: group.length,
-        material: mat.name,
-      };
+    for (const [mat, buf] of wallBuckets.entries()) {
+      if (buf.idx.length === 0) continue;
+      const mesh = this.buildMeshFromBuffer(`bldg_walls_${chunkKey}_${groupIdx++}`, buf, mat);
       if (shadowGenerator && (mat === this.mosqueMat || this.commMats.includes(mat))) {
-        shadowGenerator.addShadowCaster(merged);
+        shadowGenerator.addShadowCaster(mesh);
       }
-      meshes.push(merged);
+      meshes.push(mesh);
+    }
+
+    if (roofBuf.idx.length > 0) {
+      meshes.push(this.buildMeshFromBuffer(`bldg_roofs_${chunkKey}`, roofBuf, this.roofMat));
     }
 
     if (domesToMerge.length > 0) {
@@ -254,36 +337,88 @@ export class BuildingManager {
     for (const m of this.resMats) m.dispose(true, true);
     for (const m of this.commMats) m.dispose(true, true);
     this.mosqueMat.dispose();
-    this.roofMat.dispose();
+    this.shedMat.dispose();
+    this.roofMat.dispose(true, true);
   }
 
-  private createFacadeTexture(name: string, wallHex: string, winHex: string, cols: number, rows: number): DynamicTexture {
+  private buildMeshFromBuffer(name: string, buf: GeomBuffer, mat: PBRMaterial): Mesh {
+    const mesh = new Mesh(name, this.scene);
+    const vd = new VertexData();
+    vd.positions = new Float32Array(buf.pos);
+    vd.normals = new Float32Array(buf.norm);
+    vd.uvs = new Float32Array(buf.uv);
+    vd.indices = buf.idx.length > 65535 ? new Uint32Array(buf.idx) : buf.idx;
+    vd.applyToMesh(mesh, false);
+    mesh.material = mat;
+    mesh.receiveShadows = true;
+    mesh.isPickable = false;
+    mesh.freezeWorldMatrix();
+    return mesh;
+  }
+
+  private createFacadeTexture(
+    name: string,
+    wallHex: string,
+    winHex: string,
+    cols: number,
+    rows: number,
+    commercial: boolean
+  ): DynamicTexture {
     const size = 256;
     const dt = new DynamicTexture(name, { width: size, height: size }, this.scene, false);
     const ctx = dt.getContext();
     ctx.fillStyle = wallHex;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle horizontal slab lines
-    ctx.fillStyle = 'rgba(0,0,0,0.08)';
-    for (let r = 0; r < rows; r++) {
-      const y = (r / rows) * size;
-      ctx.fillRect(0, y, size, 3);
+    // Subtle plaster variation
+    ctx.fillStyle = 'rgba(0,0,0,0.035)';
+    for (let y = 0; y < size; y += 16) {
+      ctx.fillRect(0, y, size, 2);
     }
 
     const cw = size / cols;
     const ch = size / rows;
     for (let r = 0; r < rows; r++) {
+      // Floor slab ledge
+      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      ctx.fillRect(0, r * ch, size, 3);
       for (let c = 0; c < cols; c++) {
+        const wx = c * cw + cw * (commercial ? 0.12 : 0.24);
+        const wy = r * ch + ch * (commercial ? 0.2 : 0.26);
+        const ww = cw * (commercial ? 0.76 : 0.52);
+        const wh = ch * (commercial ? 0.58 : 0.44);
+        ctx.fillStyle = '#222830';
+        ctx.fillRect(wx - 1.5, wy - 1.5, ww + 3, wh + 3);
         ctx.fillStyle = winHex;
-        const wx = c * cw + cw * 0.22;
-        const wy = r * ch + ch * 0.24;
-        const ww = cw * 0.56;
-        const wh = ch * 0.48;
         ctx.fillRect(wx, wy, ww, wh);
-        ctx.fillStyle = 'rgba(255,255,255,0.18)';
-        ctx.fillRect(wx + 2, wy + 2, ww * 0.35, wh - 4);
+        // Subtle sky reflection + mullion bar
+        ctx.fillStyle = 'rgba(215, 232, 248, 0.2)';
+        ctx.fillRect(wx + 2, wy + 2, ww * 0.38, wh - 4);
+        ctx.fillStyle = 'rgba(235,235,235,0.22)';
+        ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
       }
+    }
+    dt.update();
+    dt.wrapU = 1;
+    dt.wrapV = 1;
+    return dt;
+  }
+
+  private createRoofTexture(): DynamicTexture {
+    const size = 256;
+    const dt = new DynamicTexture('roofTex', { width: size, height: size }, this.scene, false);
+    const ctx = dt.getContext();
+    ctx.fillStyle = '#928f88';
+    ctx.fillRect(0, 0, size, size);
+    let seed = 9001;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 3200; i++) {
+      const c = Math.floor(110 + rand() * 55);
+      ctx.fillStyle = `rgba(${c},${c - 2},${c - 6},0.22)`;
+      ctx.fillRect(rand() * size, rand() * size, 3 + rand() * 6, 3 + rand() * 6);
     }
     dt.update();
     dt.wrapU = 1;

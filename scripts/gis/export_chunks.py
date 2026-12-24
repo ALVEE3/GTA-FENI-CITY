@@ -217,8 +217,10 @@ def main() -> int:
     write_json(runtime_dir / "terrain/terrain-index.json", terrain_index, indent=None)
     print(f"  Exported {len(terrain_chunks_meta)} terrain chunks (.f32, {grid_n}x{grid_n} each)")
 
-    # 3. Load clipped vector layers
-    roads_gdf = gpd.read_file(inter_dir / "roads_clipped.gpkg")
+    # 3. Load clipped/merged vector layers (prefer LGED-merged roads & POIs when available)
+    roads_file = inter_dir / "roads_merged.gpkg" if (inter_dir / "roads_merged.gpkg").exists() else inter_dir / "roads_clipped.gpkg"
+    pois_file = inter_dir / "pois_merged.gpkg" if (inter_dir / "pois_merged.gpkg").exists() else inter_dir / "pois_clipped.gpkg"
+    roads_gdf = gpd.read_file(roads_file)
     rails_gdf = gpd.read_file(inter_dir / "rails_clipped.gpkg")
     water_gdf = gpd.read_file(inter_dir / "water_polys_clipped.gpkg")
     waterways_gdf = gpd.read_file(inter_dir / "waterways_clipped.gpkg")
@@ -227,7 +229,7 @@ def main() -> int:
     trees_gdf = gpd.read_file(inter_dir / "trees_clipped.gpkg")
     barriers_gdf = gpd.read_file(inter_dir / "barriers_clipped.gpkg")
     lamps_gdf = gpd.read_file(inter_dir / "lamps_clipped.gpkg")
-    pois_gdf = gpd.read_file(inter_dir / "pois_clipped.gpkg")
+    pois_gdf = gpd.read_file(pois_file)
     places_gdf = gpd.read_file(inter_dir / "places_clipped.gpkg")
 
     # 4. Overview vectors for in-game map (full Upazila + buffer)
@@ -307,16 +309,36 @@ def main() -> int:
             "inUpazila": bool(row["inUpazila"]),
         })
 
-    # 5. Export Vertical-Slice High-Detail Chunks (512 m x 512 m around origin)
-    scx_min = math.floor(-slice_half / chunk_size)
-    scx_max = math.floor((slice_half - 1.0) / chunk_size)
-    scz_min = math.floor(-slice_half / chunk_size)
-    scz_max = math.floor((slice_half - 1.0) / chunk_size)
+    # 5. Export FULL Feni Sadar Upazila + Buffer Chunks (spatial-indexed for speed)
+    full_mode = bool(cfg.get("exportFullUpazila", True))
+    if full_mode:
+        scx_min, scx_max, scz_min, scz_max = cx_min, cx_max, cz_min, cz_max
+        export_label = "Full Feni Sadar Upazila + 1 km Buffer"
+    else:
+        scx_min = math.floor(-slice_half / chunk_size)
+        scx_max = math.floor((slice_half - 1.0) / chunk_size)
+        scz_min = math.floor(-slice_half / chunk_size)
+        scz_max = math.floor((slice_half - 1.0) / chunk_size)
+        export_label = cfg["verticalSlice"]["label"]
 
-    # Also build a compact curated list of discoverable verified town-centre landmarks inside the slice
+    # Precompute building representative points & spatial indices once for fast chunking
+    b_reps = buildings_gdf.geometry.representative_point() if not buildings_gdf.empty else None
+    r_sindex = roads_gdf.sindex if not roads_gdf.empty else None
+    rl_sindex = rails_gdf.sindex if not rails_gdf.empty else None
+    b_sindex = b_reps.sindex if b_reps is not None else None
+    w_sindex = water_gdf.sindex if not water_gdf.empty else None
+    ww_sindex = waterways_gdf.sindex if not waterways_gdf.empty else None
+    lu_sindex = landuse_gdf.sindex if not landuse_gdf.empty else None
+    t_sindex = trees_gdf.sindex if not trees_gdf.empty else None
+    bar_sindex = barriers_gdf.sindex if not barriers_gdf.empty else None
+    l_sindex = lamps_gdf.sindex if not lamps_gdf.empty else None
+    p_sindex = pois_gdf.sindex if not pois_gdf.empty else None
+
     slice_chunks_meta: list[dict[str, Any]] = []
     slice_totals = {
         "roads": 0,
+        "roadsOsm": 0,
+        "roadsLged": 0,
         "rails": 0,
         "buildings": 0,
         "buildingsVerifiedHeight": 0,
@@ -340,143 +362,179 @@ def main() -> int:
             n_max = origin["N0"] - z0
             n_min = n_max - chunk_size
             cbox = box(e_min, n_min, e_max, n_max)
+            if not buf_geom.intersects(cbox):
+                continue
             cbox_gs = gpd.GeoSeries([cbox], crs=cfg["targetCrs"])
+            cbox_pad = cbox.buffer(2.0)
 
-            # Roads: clip cleanly to chunk box with slight 2 m overlap to avoid hairline gaps
-            c_roads_gdf = gpd.clip(roads_gdf, gpd.GeoSeries([cbox.buffer(2.0)], crs=cfg["targetCrs"]))
+            # Roads: spatial query + clip cleanly with 2 m overlap to avoid hairline gaps
             c_roads = []
-            for _, row in c_roads_gdf.iterrows():
-                for seg in _extract_lines(row.geometry, origin):
-                    c_roads.append({
-                        "source": str(row["source"]),
-                        "id": str(row["sourceId"]),
-                        "c": str(row["roadClass"]),
-                        "hw": str(row["osmHighway"]),
-                        "n": str(row["name"]) if row["name"] is not None else None,
-                        "w": float(row["widthM"]),
-                        "ws": str(row["widthSource"]),
-                        "sf": str(row["surface"]) if row["surface"] is not None else None,
-                        "br": bool(row["bridge"]),
-                        "tn": bool(row["tunnel"]),
-                        "ly": int(row["layer"]),
-                        "u": bool(row["inUpazila"]),
-                        "p": seg,
-                    })
+            if r_sindex is not None:
+                cand = roads_gdf.iloc[list(r_sindex.intersection(cbox_pad.bounds))]
+                if not cand.empty:
+                    c_roads_gdf = gpd.clip(cand, gpd.GeoSeries([cbox_pad], crs=cfg["targetCrs"]))
+                    for _, row in c_roads_gdf.iterrows():
+                        src_name = str(row["source"])
+                        for seg in _extract_lines(row.geometry, origin):
+                            if src_name == "lged":
+                                slice_totals["roadsLged"] += 1
+                            else:
+                                slice_totals["roadsOsm"] += 1
+                            c_roads.append({
+                                "source": src_name,
+                                "id": str(row["sourceId"]),
+                                "c": str(row["roadClass"]),
+                                "hw": str(row["osmHighway"]),
+                                "n": str(row["name"]) if row["name"] is not None else None,
+                                "w": float(row["widthM"]),
+                                "ws": str(row["widthSource"]),
+                                "sf": str(row["surface"]) if row["surface"] is not None else None,
+                                "br": bool(row["bridge"]),
+                                "tn": bool(row["tunnel"]),
+                                "ly": int(row["layer"]),
+                                "u": bool(row["inUpazila"]),
+                                "p": seg,
+                            })
 
-            c_rails_gdf = gpd.clip(rails_gdf, cbox_gs)
             c_rails = []
-            for _, row in c_rails_gdf.iterrows():
-                for seg in _extract_lines(row.geometry, origin):
-                    c_rails.append({
-                        "id": str(row["sourceId"]),
-                        "t": str(row["railType"]),
-                        "br": bool(row["bridge"]),
-                        "p": seg,
-                    })
+            if rl_sindex is not None:
+                cand = rails_gdf.iloc[list(rl_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    for _, row in gpd.clip(cand, cbox_gs).iterrows():
+                        for seg in _extract_lines(row.geometry, origin):
+                            c_rails.append({
+                                "id": str(row["sourceId"]),
+                                "t": str(row["railType"]),
+                                "br": bool(row["bridge"]),
+                                "p": seg,
+                            })
 
-            # Buildings assigned by representative point (no duplicate buildings across chunk borders!)
-            b_sel = buildings_gdf[buildings_gdf.geometry.representative_point().within(cbox)]
             c_buildings = []
-            for _, row in b_sel.iterrows():
-                rings = _extract_poly_rings(row.geometry, origin)
-                if not rings:
-                    continue
-                rep = row.geometry.representative_point()
-                base_y = round(sample_elev_utm(rep.x, rep.y) - origin["H0"], 2)
-                hs = str(row["heightSource"])
-                if hs == "verified_osm_height":
-                    slice_totals["buildingsVerifiedHeight"] += 1
-                elif hs == "estimated_from_osm_levels":
-                    slice_totals["buildingsLevelsEstimated"] += 1
-                else:
-                    slice_totals["buildingsClassEstimated"] += 1
-                c_buildings.append({
-                    "source": str(row["source"]),
-                    "id": str(row["sourceId"]),
-                    "bc": str(row["buildingClass"]),
-                    "n": str(row["name"]) if row["name"] is not None else None,
-                    "h": float(row["heightM"]),
-                    "lv": int(row["levels"]),
-                    "hs": hs,
-                    "cf": str(row["confidence"]),
-                    "rs": str(row["roofShape"]) if row["roofShape"] is not None else None,
-                    "baseY": base_y,
-                    "u": bool(row["inUpazila"]),
-                    "polys": rings,
-                })
+            if b_sindex is not None and b_reps is not None:
+                cand_idx = list(b_sindex.intersection(cbox.bounds))
+                if cand_idx:
+                    b_sub = buildings_gdf.iloc[cand_idx]
+                    r_sub = b_reps.iloc[cand_idx]
+                    b_sel = b_sub[r_sub.within(cbox)]
+                    for _, row in b_sel.iterrows():
+                        rings = _extract_poly_rings(row.geometry, origin)
+                        if not rings:
+                            continue
+                        rep = row.geometry.representative_point()
+                        base_y = round(sample_elev_utm(rep.x, rep.y) - origin["H0"], 2)
+                        hs = str(row["heightSource"])
+                        if hs == "verified_osm_height":
+                            slice_totals["buildingsVerifiedHeight"] += 1
+                        elif hs == "estimated_from_osm_levels":
+                            slice_totals["buildingsLevelsEstimated"] += 1
+                        else:
+                            slice_totals["buildingsClassEstimated"] += 1
+                        c_buildings.append({
+                            "source": str(row["source"]),
+                            "id": str(row["sourceId"]),
+                            "bc": str(row["buildingClass"]),
+                            "n": str(row["name"]) if row["name"] is not None else None,
+                            "h": float(row["heightM"]),
+                            "lv": int(row["levels"]),
+                            "hs": hs,
+                            "cf": str(row["confidence"]),
+                            "rs": str(row["roofShape"]) if row["roofShape"] is not None else None,
+                            "baseY": base_y,
+                            "u": bool(row["inUpazila"]),
+                            "polys": rings,
+                        })
 
-            # Water polygons clipped cleanly to chunk box (water bodies often cross chunks)
-            w_sel = gpd.clip(water_gdf, cbox_gs)
             c_water = []
-            for _, row in w_sel.iterrows():
-                rings = _extract_poly_rings(row.geometry, origin)
-                if not rings:
-                    continue
-                rep = row.geometry.representative_point()
-                wy = round(sample_elev_utm(rep.x, rep.y) - origin["H0"], 2)
-                c_water.append({
-                    "id": str(row["sourceId"]),
-                    "wt": str(row["waterType"]),
-                    "n": str(row["name"]) if row["name"] is not None else None,
-                    "y": wy,
-                    "polys": rings,
-                })
+            if w_sindex is not None:
+                cand = water_gdf.iloc[list(w_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    for _, row in gpd.clip(cand, cbox_gs).iterrows():
+                        rings = _extract_poly_rings(row.geometry, origin)
+                        if not rings:
+                            continue
+                        rep = row.geometry.representative_point()
+                        wy = round(sample_elev_utm(rep.x, rep.y) - origin["H0"], 2)
+                        c_water.append({
+                            "id": str(row["sourceId"]),
+                            "wt": str(row["waterType"]),
+                            "n": str(row["name"]) if row["name"] is not None else None,
+                            "y": wy,
+                            "polys": rings,
+                        })
 
-            ww_sel = gpd.clip(waterways_gdf, cbox_gs)
             c_waterways = []
-            for _, row in ww_sel.iterrows():
-                for seg in _extract_lines(row.geometry, origin):
-                    c_waterways.append({
-                        "id": str(row["sourceId"]),
-                        "wt": str(row["waterwayType"]),
-                        "w": float(row["widthM"]),
-                        "p": seg,
-                    })
+            if ww_sindex is not None:
+                cand = waterways_gdf.iloc[list(ww_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    for _, row in gpd.clip(cand, cbox_gs).iterrows():
+                        for seg in _extract_lines(row.geometry, origin):
+                            c_waterways.append({
+                                "id": str(row["sourceId"]),
+                                "wt": str(row["waterwayType"]),
+                                "w": float(row["widthM"]),
+                                "p": seg,
+                            })
 
-            lu_sel = gpd.clip(landuse_gdf, cbox_gs)
             c_landuse = []
-            for _, row in lu_sel.iterrows():
-                rings = _extract_poly_rings(row.geometry, origin)
-                if not rings:
-                    continue
-                c_landuse.append({
-                    "id": str(row["sourceId"]),
-                    "k": str(row["landuseClass"]),
-                    "n": str(row["name"]) if row["name"] is not None else None,
-                    "polys": rings,
-                })
+            if lu_sindex is not None:
+                cand = landuse_gdf.iloc[list(lu_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    for _, row in gpd.clip(cand, cbox_gs).iterrows():
+                        rings = _extract_poly_rings(row.geometry, origin)
+                        if not rings:
+                            continue
+                        c_landuse.append({
+                            "id": str(row["sourceId"]),
+                            "k": str(row["landuseClass"]),
+                            "n": str(row["name"]) if row["name"] is not None else None,
+                            "polys": rings,
+                        })
 
-            t_sel = trees_gdf[trees_gdf.geometry.within(cbox)]
-            c_trees = [_xy_to_game(pt.x, pt.y, origin) for pt in t_sel.geometry]
+            c_trees = []
+            if t_sindex is not None:
+                cand = trees_gdf.iloc[list(t_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    c_trees = [_xy_to_game(pt.x, pt.y, origin) for pt in cand[cand.geometry.within(cbox)].geometry]
 
-            bar_sel = gpd.clip(barriers_gdf, cbox_gs)
             c_barriers = []
-            for _, row in bar_sel.iterrows():
-                for seg in _extract_lines(row.geometry, origin):
-                    c_barriers.append({"id": str(row["sourceId"]), "t": str(row["barrierType"]), "p": seg})
+            if bar_sindex is not None:
+                cand = barriers_gdf.iloc[list(bar_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    for _, row in gpd.clip(cand, cbox_gs).iterrows():
+                        for seg in _extract_lines(row.geometry, origin):
+                            c_barriers.append({"id": str(row["sourceId"]), "t": str(row["barrierType"]), "p": seg})
 
-            l_sel = lamps_gdf[lamps_gdf.geometry.within(cbox)]
-            c_lamps = [_xy_to_game(pt.x, pt.y, origin) for pt in l_sel.geometry]
+            c_lamps = []
+            if l_sindex is not None:
+                cand = lamps_gdf.iloc[list(l_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    c_lamps = [_xy_to_game(pt.x, pt.y, origin) for pt in cand[cand.geometry.within(cbox)].geometry]
 
-            p_sel = pois_gdf[pois_gdf.geometry.within(cbox)]
             c_pois = []
-            seen_c_poi: set[tuple[str, int, int]] = set()
-            for _, row in p_sel.iterrows():
-                pt = row.geometry
-                x, y, z = projected_to_game(pt.x, pt.y, sample_elev_utm(pt.x, pt.y), origin)
-                k = (str(row["name"]).strip().lower(), round(x / 5), round(z / 5))
-                if k in seen_c_poi:
-                    continue
-                seen_c_poi.add(k)
-                c_pois.append({
-                    "id": str(row["sourceId"]),
-                    "cat": str(row["category"]),
-                    "n": str(row["name"]),
-                    "cf": str(row["confidence"]),
-                    "x": x,
-                    "y": y,
-                    "z": z,
-                })
+            if p_sindex is not None:
+                cand = pois_gdf.iloc[list(p_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    p_sel = cand[cand.geometry.within(cbox)]
+                    seen_c_poi: set[tuple[str, int, int]] = set()
+                    for _, row in p_sel.iterrows():
+                        pt = row.geometry
+                        x, y, z = projected_to_game(pt.x, pt.y, sample_elev_utm(pt.x, pt.y), origin)
+                        k = (str(row["name"]).strip().lower(), round(x / 5), round(z / 5))
+                        if k in seen_c_poi:
+                            continue
+                        seen_c_poi.add(k)
+                        c_pois.append({
+                            "id": str(row["sourceId"]),
+                            "cat": str(row["category"]),
+                            "n": str(row["name"]),
+                            "cf": str(row["confidence"]),
+                            "x": x,
+                            "y": y,
+                            "z": z,
+                        })
+
+            if not (c_roads or c_rails or c_buildings or c_water or c_waterways or c_landuse or c_trees or c_barriers or c_lamps or c_pois):
+                continue
 
             key = f"{cx}_{cz}"
             chunk_payload = {
@@ -525,8 +583,9 @@ def main() -> int:
 
     chunk_index = {
         "chunkSizeMeters": chunk_size,
-        "sliceLabel": cfg["verticalSlice"]["label"],
+        "sliceLabel": export_label,
         "sliceHalfExtentMeters": slice_half,
+        "fullUpazilaExport": full_mode,
         "chunkCount": len(slice_chunks_meta),
         "totals": slice_totals,
         "chunks": slice_chunks_meta,

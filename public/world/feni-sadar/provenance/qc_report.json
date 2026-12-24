@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T22:09:38+00:00",
+  "generatedAt": "2026-12-24T22:47:10+00:00",
   "adminVerification": {
     "officialHdxAdm3Columns": [
       "adm3_pcode",
@@ -201,12 +201,12 @@
     "rails": 36,
     "water_polys": 2048,
     "waterways": 145,
-    "buildings": 15658,
-    "landuse": 788,
-    "trees": 18,
+    "buildings": 104315,
+    "landuse": 800,
+    "trees": 429,
     "barriers": 0,
     "lamps": 0,
-    "pois": 154,
+    "pois": 268,
     "places": 11
   },
   "clippedCounts": {
@@ -235,22 +235,22 @@
       "inBufferOnly": 27
     },
     "buildings_clipped.gpkg": {
-      "input": 15658,
-      "kept": 15657,
-      "inUpazila": 15656,
-      "inBufferOnly": 1
+      "input": 104315,
+      "kept": 78980,
+      "inUpazila": 63250,
+      "inBufferOnly": 15730
     },
     "landuse_clipped.gpkg": {
-      "input": 788,
-      "kept": 427,
-      "inUpazila": 309,
-      "inBufferOnly": 118
+      "input": 800,
+      "kept": 433,
+      "inUpazila": 313,
+      "inBufferOnly": 120
     },
     "trees_clipped.gpkg": {
-      "input": 18,
-      "kept": 18,
-      "inUpazila": 18,
-      "inBufferOnly": 0
+      "input": 429,
+      "kept": 381,
+      "inUpazila": 321,
+      "inBufferOnly": 60
     },
     "barriers_clipped.gpkg": {
       "input": 0,
@@ -265,10 +265,10 @@
       "inBufferOnly": 0
     },
     "pois_clipped.gpkg": {
-      "input": 154,
-      "kept": 154,
-      "inUpazila": 154,
-      "inBufferOnly": 0
+      "input": 268,
+      "kept": 241,
+      "inUpazila": 219,
+      "inBufferOnly": 22
     },
     "places_clipped.gpkg": {
       "input": 11,
@@ -277,33 +277,63 @@
       "inBufferOnly": 2
     }
   },
+  "lgedMerge": {
+    "generatedAt": "2026-12-24T22:45:34+00:00",
+    "lgedSource": "HDX / LGED Bangladesh (legacy HR.info terms — see LICENSES_AND_ATTRIBUTION.md)",
+    "roads": {
+      "osmInputCount": 4681,
+      "lgedClippedCount": 2256,
+      "lgedDuplicatesSkipped": 59,
+      "lgedDuplicateLengthKm": 15.63,
+      "lgedUniqueAdded": 2166,
+      "lgedUniqueAddedLengthKm": 900.34,
+      "lgedEndpointsSnappedToOsm": 223,
+      "mergedTotalRoads": 6847,
+      "dedupBufferMeters": 12.0,
+      "overlapThresholdRatio": 0.6,
+      "sha256": "3a8c8bc97f5c59be0a6882ac331822c896e2843f7deccd26c251932a3e8cfcff"
+    },
+    "educationPois": {
+      "added": 109,
+      "duplicatesSkipped": 0,
+      "sha256": "536e1a3b6c00bb388670e33305db16d55f05d43b4883a6d11b157e3f5bac8a29"
+    },
+    "healthPois": {
+      "sourceCrs": "BangladeshTM WGS1984",
+      "added": 8,
+      "duplicatesSkipped": 0,
+      "sha256": "2c54d62579344e85d567fdf12480a1f3e4eb0cbab314b01492ee8feb7dfd4b34"
+    }
+  },
   "exportSummary": {
-    "generatedAt": "2026-12-24T22:09:37+00:00",
+    "generatedAt": "2026-12-24T22:47:09+00:00",
     "terrainChunks": 1257,
-    "verticalSliceChunks": 36,
+    "verticalSliceChunks": 1250,
     "sliceTotals": {
-      "roads": 804,
-      "rails": 34,
-      "buildings": 10897,
-      "buildingsVerifiedHeight": 3,
-      "buildingsLevelsEstimated": 169,
-      "buildingsClassEstimated": 10725,
-      "waterPolys": 88,
-      "waterways": 11,
-      "landuse": 71,
-      "trees": 0,
+      "roads": 12512,
+      "roadsOsm": 8191,
+      "roadsLged": 4321,
+      "rails": 196,
+      "buildings": 78969,
+      "buildingsVerifiedHeight": 4,
+      "buildingsLevelsEstimated": 266,
+      "buildingsClassEstimated": 78699,
+      "waterPolys": 1004,
+      "waterways": 497,
+      "landuse": 860,
+      "trees": 381,
       "barriers": 0,
       "lamps": 0,
-      "pois": 117
+      "pois": 358
     },
     "overviewCounts": {
-      "majorRoads": 144,
+      "majorRoads": 688,
       "rails": 32,
       "water": 661,
-      "pois": 154,
+      "pois": 358,
       "places": 8
     }
   },
   "warnings": [],
-  "honestyStatement": "Ordinary building heights lacking OSM height tags are explicitly labeled 'estimated_from_osm_levels' or 'estimated_from_class'. Survey of Bangladesh / NSDI and LGED vector datasets are not yet acquired and are tracked as pending manual steps. No buildings, roads, or boundaries have been fabricated."
+  "honestyStatement": "Ordinary building heights lacking OSM height tags are explicitly labeled 'estimated_from_osm_levels' or 'estimated_from_class'. LGED rural roads/POIs from HDX are deduplicated against OSM (12 m road buffer / 35 m POI buffer) and explicitly tagged source='lged'. Survey of Bangladesh / NSDI vector layers remain pending manual registration."
 }

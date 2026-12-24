@@ -17,7 +17,8 @@ def main() -> int:
     cfg = load_config()
     inter_dir = resolve_repo_path(cfg["paths"]["intermediateDir"])
     runtime_dir = resolve_repo_path(cfg["paths"]["runtimeDir"])
-    roads = gpd.read_file(inter_dir / "roads_clipped.gpkg")
+    roads_file = inter_dir / "roads_merged.gpkg" if (inter_dir / "roads_merged.gpkg").exists() else inter_dir / "roads_clipped.gpkg"
+    roads = gpd.read_file(roads_file)
 
     if roads.empty:
         print("ERROR: Clipped road dataset is empty.")
@@ -78,6 +79,7 @@ def main() -> int:
         "invalidGeometries": invalid_geom,
         "tinySegmentsUnder0_1m": zero_len,
         "roadClassCounts": roads["roadClass"].value_counts().to_dict(),
+        "sourceCounts": roads["source"].value_counts().to_dict() if "source" in roads.columns else {},
         "widthSourceCounts": roads["widthSource"].value_counts().to_dict(),
         "graphNodes": len(parent),
         "connectedComponents": len(sorted_comps),

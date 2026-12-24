@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T22:09:38+00:00",
+  "generatedAt": "2026-12-24T22:47:10+00:00",
   "acquiredDatasets": [
     {
       "dataset": "HDX COD-AB Bangladesh Subnational Administrative Boundaries",
@@ -168,17 +168,39 @@
       "limitations": "Covers the Feni town-centre vertical slice; most footprints lack surveyed roof heights and require marked estimation."
     }
   ],
+  "lgedMerge": {
+    "generatedAt": "2026-12-24T22:45:34+00:00",
+    "lgedSource": "HDX / LGED Bangladesh (legacy HR.info terms — see LICENSES_AND_ATTRIBUTION.md)",
+    "roads": {
+      "osmInputCount": 4681,
+      "lgedClippedCount": 2256,
+      "lgedDuplicatesSkipped": 59,
+      "lgedDuplicateLengthKm": 15.63,
+      "lgedUniqueAdded": 2166,
+      "lgedUniqueAddedLengthKm": 900.34,
+      "lgedEndpointsSnappedToOsm": 223,
+      "mergedTotalRoads": 6847,
+      "dedupBufferMeters": 12.0,
+      "overlapThresholdRatio": 0.6,
+      "sha256": "3a8c8bc97f5c59be0a6882ac331822c896e2843f7deccd26c251932a3e8cfcff"
+    },
+    "educationPois": {
+      "added": 109,
+      "duplicatesSkipped": 0,
+      "sha256": "536e1a3b6c00bb388670e33305db16d55f05d43b4883a6d11b157e3f5bac8a29"
+    },
+    "healthPois": {
+      "sourceCrs": "BangladeshTM WGS1984",
+      "added": 8,
+      "duplicatesSkipped": 0,
+      "sha256": "2c54d62579344e85d567fdf12480a1f3e4eb0cbab314b01492ee8feb7dfd4b34"
+    }
+  },
   "missingManualDatasets": [
     {
       "dataset": "Survey of Bangladesh / NSDI Official Administrative Boundaries & Topographic Layers",
       "portalUrl": "https://nsdi.gov.bd/",
       "reason": "Requires free portal registration / formal data request via data.sob.gov.bd.",
-      "status": "pending_manual_acquisition"
-    },
-    {
-      "dataset": "LGED Rural Road, Bridge, Culvert & Market GIS Shapefiles",
-      "portalUrl": "https://www.lged.gov.bd/ / https://data.humdata.org/",
-      "reason": "Not yet fetched/verified for Feni Sadar; required for OSM vs LGED deduplication and rural road classification.",
       "status": "pending_manual_acquisition"
     },
     {

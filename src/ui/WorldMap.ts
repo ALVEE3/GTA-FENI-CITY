@@ -1,3 +1,4 @@
+import { pointInPolygonWithHoles } from '../world/BuildingManager';
 import type { BoundaryCollection, WorldManifest, WorldOverview } from '../world/types';
 
 /**
@@ -96,16 +97,23 @@ export class WorldMap {
   }
 
   getNearestPlaceLabel(x: number, z: number): string {
-    let best = 'Feni Sadar Upazila';
-    let bestD2 = Infinity;
-    for (const p of this.overview.places) {
-      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        best = `${p.name} (${p.inUpazila ? 'Feni Sadar' : 'Buffer'})`;
+    // Prefer exact point-in-polygon against verified geoBoundaries ADM4 union / Paurashava polygons
+    for (const feat of this.unions.features) {
+      for (const poly of feat.polygons) {
+        if (poly.outer.length >= 3 && pointInPolygonWithHoles(x, z, poly.outer, poly.holes)) {
+          return `${feat.name} • Feni Sadar`;
+        }
       }
     }
-    return best;
+    // Check if inside official HDX Upazila polygon (border sliver outside ADM4 snapshot)
+    for (const feat of this.upazila.features) {
+      for (const poly of feat.polygons) {
+        if (poly.outer.length >= 3 && pointInPolygonWithHoles(x, z, poly.outer, poly.holes)) {
+          return 'Feni Sadar Upazila';
+        }
+      }
+    }
+    return 'Streaming Buffer (Outside Feni Sadar)';
   }
 
   drawMinimap(px: number, pz: number, yaw: number): void {

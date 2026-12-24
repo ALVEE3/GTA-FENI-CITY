@@ -2,7 +2,7 @@
 
 A single-player, third-person open-world exploration game recreating **Feni Sadar Upazila, Feni District, Bangladesh** at a **1:1 metric scale** (`1 Babylon unit = 1 metre`), built with **Babylon.js**, **TypeScript**, **Vite**, and a reproducible Python **GIS preprocessing pipeline**.
 
-> **Current milestone:** Phase 1–3 Foundation & **Feni Town-Centre Vertical Slice** (`v0.1.0-vertical-slice`). Full 12-union + Paurashava high-detail expansion (Geofabrik `.osm.pbf` + Osmium), Survey of Bangladesh / NSDI direct boundary integration, LGED road deduplication, custom landmark GLBs, interiors, and hardware performance benchmarks are planned in subsequent phases.
+> **Current milestone:** Phase 4 **Full Feni Sadar Upazila** (`v0.2.0-full-upazila`). Covers all 12 unions + Feni Paurashava + `1 km` streaming buffer (`1,257` terrain chunks, `1,250` vector chunks, `78,969` OSM buildings, `6,847` OSM+LGED roads = `2,401.33 km`, `358` POIs, `52.34 MB` total lazy-streamed assets). Survey of Bangladesh / NSDI direct boundary integration, custom landmark GLBs, interiors, road topological snapping, and hardware performance benchmarks remain planned.
 
 ## Verified Architecture & Coordinate Convention
 

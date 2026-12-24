@@ -12,6 +12,7 @@ import { PauseMenu } from './ui/PauseMenu';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { WorldMap } from './ui/WorldMap';
 import { validateOrigin } from './world/GeoCoordinates';
+import { TrafficSystem } from './world/TrafficSystem';
 import type {
   BoundaryCollection,
   ChunkIndex,
@@ -73,6 +74,7 @@ async function bootstrap(): Promise<void> {
       game.shadowGenerator,
       game.presetConfig.vegetationDensity
     );
+    const traffic = new TrafficSystem(game.scene, overview, 24);
 
     const discoveries = new DiscoverySystem();
     if (saved) discoveries.hydrate(saved.discoveredLandmarks);
@@ -125,10 +127,16 @@ async function bootstrap(): Promise<void> {
     };
 
     const worldMap = new WorldMap(manifest, upazila, unions, buffer, overview, (tx, tz, label) => {
-      const safe = world.sampleGroundHeight(tx, tz);
-      player.teleport(tx, safe.y + 0.2, tz);
-      world.update(tx, tz, 0, 0, 0.016);
-      hud.showToast(`Relocated: ${label}`);
+      const jumpDist = Math.hypot(tx - player.position.x, tz - player.position.z);
+      const loader =
+        jumpDist > 1200 ? world.clearAndReloadAround(tx, tz) : world.preloadAround(tx, tz);
+      void loader.then(() => {
+        const open = world.findSafeOpenSpot(tx, tz);
+        const safe = world.sampleGroundHeight(open.x, open.z);
+        player.teleport(open.x, safe.y + 0.15, open.z);
+        camera.snapToTarget(player.position);
+        hud.showToast(`Relocated: ${label}`);
+      });
     });
 
     let started = false;
@@ -213,6 +221,9 @@ async function bootstrap(): Promise<void> {
         worldMap.toggle();
       } else if (e.code === 'KeyE' && !pauseMenu.isOpen && !settingsMenu.isOpen && !worldMap.isOpen) {
         interactions.tryInteract(player.position.x, player.position.z);
+      } else if (e.code === 'KeyT' && !pauseMenu.isOpen && !settingsMenu.isOpen) {
+        const label = game.cycleTimeOfDay();
+        hud.showToast(`Time of day: ${label}`);
       }
     });
 
@@ -251,6 +262,9 @@ async function bootstrap(): Promise<void> {
       camera.update(dt, player.position, world);
       game.updateFocus(player.position);
       world.update(player.position.x, player.position.z, player.moveDirection.x, player.moveDirection.z, dt);
+      if (!isPaused) {
+        traffic.update(dt, player.position.x, player.position.z, world);
+      }
 
       if (started && !isPaused) {
         autosaveTimer += dt;

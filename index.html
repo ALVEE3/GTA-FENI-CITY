@@ -13,7 +13,7 @@
       <div class="card">
         <div class="eyebrow">BABYLON.JS • 1:1 METRIC • EPSG:32646</div>
         <h1>FENI SADAR</h1>
-        <p class="muted">Real-world geographic reconstruction — Town-Centre Vertical Slice</p>
+        <p class="muted">Real-world geographic reconstruction — Full Upazila (OSM + LGED)</p>
         <div class="progress-track">
           <div id="loading-bar" class="progress-fill"></div>
         </div>
@@ -73,6 +73,7 @@
         <span><b>Space</b> Jump</span>
         <span><b>Drag / Click</b> Camera</span>
         <span><b>E</b> Discover</span>
+        <span><b>T</b> Time</span>
         <span><b>M</b> Map</span>
         <span><b>Esc</b> Pause</span>
       </div>
@@ -150,7 +151,7 @@
           <div><i class="sw sw-upazila"></i> Official Upazila Boundary (HDX COD-AB)</div>
           <div><i class="sw sw-union"></i> Unions &amp; Paurashava (geoBoundaries ADM4)</div>
           <div><i class="sw sw-buffer"></i> 1 km Streaming Buffer (outside Upazila)</div>
-          <div><i class="sw sw-slice"></i> Town-Centre Vertical Slice (±1536 m)</div>
+          <div><i class="sw sw-slice"></i> Town-Centre Reference (±1536 m)</div>
           <div><i class="sw sw-hwy"></i> National Highway (OSM)</div>
           <div><i class="sw sw-reg"></i> Regional / Zila Road (OSM)</div>
           <div><i class="sw sw-rail"></i> Railway (OSM)</div>
@@ -158,7 +159,7 @@
           <div><i class="sw sw-poi"></i> Verified POI (undiscovered)</div>
           <div><i class="sw sw-poi-ok"></i> Verified POI (discovered)</div>
           <p class="legend-note">
-            Note: Ordinary building heights without OSM tags are procedural estimates. Survey of Bangladesh / NSDI and LGED vector shapefiles are pending manual integration.
+            Full Feni Sadar Upazila (all 12 unions + Feni Paurashava) + 1 km buffer streams dynamically in 512 m chunks. Ordinary building heights without OSM tags are procedural estimates; LGED rural roads/POIs are deduplicated against OSM. Survey of Bangladesh / NSDI vector layers remain pending manual registration.
           </p>
         </aside>
       </div>

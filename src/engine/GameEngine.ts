@@ -48,6 +48,61 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
   },
 };
 
+export type TimeOfDay = 'day' | 'sunset' | 'night';
+
+const TIME_CONFIGS: Record<
+  TimeOfDay,
+  {
+    label: string;
+    fog: [number, number, number];
+    zenith: [number, number, number];
+    horizon: [number, number, number];
+    sunDiff: [number, number, number];
+    sunInt: number;
+    sunOffset: [number, number, number];
+    hemiSky: [number, number, number];
+    hemiGround: [number, number, number];
+    hemiInt: number;
+  }
+> = {
+  day: {
+    label: 'Daylight',
+    fog: [0.76, 0.85, 0.92],
+    zenith: [0.2, 0.46, 0.76],
+    horizon: [0.76, 0.85, 0.92],
+    sunDiff: [1.0, 0.95, 0.86],
+    sunInt: 2.0,
+    sunOffset: [140, 210, 120],
+    hemiSky: [0.84, 0.92, 1.0],
+    hemiGround: [0.34, 0.37, 0.3],
+    hemiInt: 0.85,
+  },
+  sunset: {
+    label: 'Golden Hour',
+    fog: [0.86, 0.62, 0.49],
+    zenith: [0.24, 0.31, 0.56],
+    horizon: [0.92, 0.61, 0.42],
+    sunDiff: [1.0, 0.71, 0.44],
+    sunInt: 1.85,
+    sunOffset: [-190, 68, 120],
+    hemiSky: [0.95, 0.72, 0.56],
+    hemiGround: [0.28, 0.24, 0.26],
+    hemiInt: 0.68,
+  },
+  night: {
+    label: 'Night',
+    fog: [0.06, 0.09, 0.16],
+    zenith: [0.02, 0.04, 0.09],
+    horizon: [0.07, 0.11, 0.2],
+    sunDiff: [0.46, 0.56, 0.82],
+    sunInt: 0.45,
+    sunOffset: [90, 170, -130],
+    hemiSky: [0.16, 0.23, 0.4],
+    hemiGround: [0.06, 0.07, 0.1],
+    hemiInt: 0.42,
+  },
+};
+
 export class GameEngine {
   readonly canvas: HTMLCanvasElement;
   readonly engine: AbstractEngine;
@@ -59,6 +114,7 @@ export class GameEngine {
   shadowGenerator: ShadowGenerator | null = null;
   private skyDome;
   private currentPreset: GraphicsPreset = 'medium';
+  private currentTimeOfDay: TimeOfDay = 'day';
   private sunOffset = new Vector3(140, 210, 120);
 
   private constructor(
@@ -97,15 +153,30 @@ export class GameEngine {
     this.sunLight.autoCalcShadowZBounds = false;
     this.sunLight.shadowOrthoScale = 0.6;
 
-    // Subtle unlit sky dome for horizon continuity
-    this.skyDome = CreateSphere('skyDome', { diameter: 2400, segments: 18, sideOrientation: 1 }, this.scene);
+    // Atmospheric daylight gradient sky dome via vertex colors (identical on WebGPU & WebGL 2)
+    this.skyDome = CreateSphere('skyDome', { diameter: 2600, segments: 24, sideOrientation: 1 }, this.scene);
+    const skyPos = this.skyDome.getVerticesData('position')!;
+    const skyColors = new Float32Array((skyPos.length / 3) * 4);
+    for (let i = 0; i < skyPos.length / 3; i++) {
+      const ny = Math.max(0, Math.min(1, skyPos[i * 3 + 1] / 1300)); // 0 at horizon, 1 at zenith
+      // Blend from humid lowland horizon haze (0.76, 0.85, 0.92) -> mid sky -> deep azure zenith (0.20, 0.46, 0.76)
+      const t = Math.pow(ny, 0.6);
+      skyColors[i * 4] = 0.76 * (1 - t) + 0.2 * t;
+      skyColors[i * 4 + 1] = 0.85 * (1 - t) + 0.46 * t;
+      skyColors[i * 4 + 2] = 0.92 * (1 - t) + 0.76 * t;
+      skyColors[i * 4 + 3] = 1.0;
+    }
+    this.skyDome.setVerticesData('color', skyColors, true);
+    this.skyDome.useVertexColors = true;
     const skyMat = new StandardMaterial('skyDomeMat', this.scene);
     skyMat.disableLighting = true;
-    skyMat.emissiveColor = new Color3(0.55, 0.77, 0.93);
+    skyMat.diffuseColor = Color3.Black();
+    skyMat.specularColor = Color3.Black();
+    skyMat.emissiveColor = Color3.White();
     skyMat.fogEnabled = false;
     skyMat.backFaceCulling = false;
     this.skyDome.material = skyMat;
-    this.skyDome.infiniteDistance = true;
+    this.skyDome.infiniteDistance = false;
     this.skyDome.isPickable = false;
 
     this.applyPreset('medium');
@@ -115,6 +186,42 @@ export class GameEngine {
   static async create(canvas: HTMLCanvasElement): Promise<GameEngine> {
     const res = await createGameRenderer(canvas);
     return new GameEngine(canvas, res.engine, res.backend, res.description);
+  }
+
+  get timeOfDay(): TimeOfDay {
+    return this.currentTimeOfDay;
+  }
+
+  cycleTimeOfDay(): string {
+    const next: TimeOfDay =
+      this.currentTimeOfDay === 'day' ? 'sunset' : this.currentTimeOfDay === 'sunset' ? 'night' : 'day';
+    this.setTimeOfDay(next);
+    return TIME_CONFIGS[next].label;
+  }
+
+  setTimeOfDay(mode: TimeOfDay): void {
+    this.currentTimeOfDay = mode;
+    const cfg = TIME_CONFIGS[mode];
+    this.scene.fogColor.set(cfg.fog[0], cfg.fog[1], cfg.fog[2]);
+    this.scene.clearColor.set(cfg.horizon[0], cfg.horizon[1], cfg.horizon[2], 1.0);
+    this.sunLight.diffuse.set(cfg.sunDiff[0], cfg.sunDiff[1], cfg.sunDiff[2]);
+    this.sunLight.intensity = cfg.sunInt;
+    this.sunOffset.set(cfg.sunOffset[0], cfg.sunOffset[1], cfg.sunOffset[2]);
+    this.hemiLight.diffuse.set(cfg.hemiSky[0], cfg.hemiSky[1], cfg.hemiSky[2]);
+    this.hemiLight.groundColor.set(cfg.hemiGround[0], cfg.hemiGround[1], cfg.hemiGround[2]);
+    this.hemiLight.intensity = cfg.hemiInt;
+
+    const skyPos = this.skyDome.getVerticesData('position')!;
+    const skyColors = new Float32Array((skyPos.length / 3) * 4);
+    for (let i = 0; i < skyPos.length / 3; i++) {
+      const ny = Math.max(0, Math.min(1, skyPos[i * 3 + 1] / 1300));
+      const t = Math.pow(ny, 0.6);
+      skyColors[i * 4] = cfg.horizon[0] * (1 - t) + cfg.zenith[0] * t;
+      skyColors[i * 4 + 1] = cfg.horizon[1] * (1 - t) + cfg.zenith[1] * t;
+      skyColors[i * 4 + 2] = cfg.horizon[2] * (1 - t) + cfg.zenith[2] * t;
+      skyColors[i * 4 + 3] = 1.0;
+    }
+    this.skyDome.setVerticesData('color', skyColors, true);
   }
 
   get preset(): GraphicsPreset {

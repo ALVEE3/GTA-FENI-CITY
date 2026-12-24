@@ -26,6 +26,7 @@ function pointInRing(x: number, z: number, ring: Vec2[]): boolean {
 export class WaterManager {
   private readonly scene: Scene;
   private readonly waterMat: PBRMaterial;
+  private readonly bankMat: PBRMaterial;
   private readonly waterTex: DynamicTexture;
   private readonly landuseMats = new Map<string, PBRMaterial>();
   private time = 0;
@@ -40,6 +41,13 @@ export class WaterManager {
     this.waterMat.metallic = 0.15;
     this.waterMat.alpha = 0.86;
     this.waterMat.backFaceCulling = false;
+
+    // Grounded brick/earth pond embankment rim for dighis & rural pukurs
+    this.bankMat = new PBRMaterial('waterBankMat', scene);
+    this.bankMat.albedoColor = new Color3(0.46, 0.41, 0.34);
+    this.bankMat.roughness = 0.96;
+    this.bankMat.metallic = 0.0;
+    this.bankMat.backFaceCulling = false;
 
     const palette: Record<string, Color3> = {
       farmland: new Color3(0.45, 0.56, 0.25),
@@ -81,6 +89,9 @@ export class WaterManager {
   ): { meshes: Mesh[]; isInWater: (x: number, z: number) => boolean } {
     const meshes: Mesh[] = [];
     const waterPolysForTest: Array<{ outer: Vec2[]; holes: Vec2[][] }> = [];
+    const bankPos: number[] = [];
+    const bankIdx: number[] = [];
+    const bankUv: number[] = [];
 
     for (let i = 0; i < water.length; i++) {
       const wf = water[i];
@@ -101,6 +112,34 @@ export class WaterManager {
           m2.isPickable = false;
           m2.freezeWorldMatrix();
           meshes.push(m2);
+
+          // Add low sloped embankment rim around ponds/dighis (especially Raja Jhir Dighi & Bijoy Singh Dighi)
+          if (ring.outer.length >= 4) {
+            const base = bankPos.length / 3;
+            const n = ring.outer.length;
+            const rimY = wf.y + 0.55;
+            const botY = wf.y - 0.15;
+            for (let k = 0; k < n; k++) {
+              const [cx, cz] = ring.outer[k];
+              const [nxPt, nzPt] = ring.outer[(k + 1) % n];
+              const edx = nxPt - cx;
+              const edz = nzPt - cz;
+              const len = Math.hypot(edx, edz) || 1;
+              // Outward normal for Babylon XZ ring
+              const ox = -edz / len;
+              const oz = edx / len;
+              bankPos.push(cx, botY, cz, cx + ox * 1.4, rimY, cz + oz * 1.4);
+              bankUv.push(k * 0.25, 0, k * 0.25, 1);
+            }
+            for (let k = 0; k < n; k++) {
+              const k2 = (k + 1) % n;
+              const a = base + k * 2;
+              const b = a + 1;
+              const c = base + k2 * 2;
+              const d = c + 1;
+              bankIdx.push(a, b, c, b, d, c);
+            }
+          }
         } catch {
           // Skip degenerate clipped sliver polygons safely
         }
@@ -181,6 +220,23 @@ export class WaterManager {
       }
     }
 
+    if (bankIdx.length > 0) {
+      const normals = new Float32Array(bankPos.length);
+      VertexData.ComputeNormals(bankPos, bankIdx, normals);
+      const bm = new Mesh(`water_banks_${chunkKey}`, this.scene);
+      const vd = new VertexData();
+      vd.positions = bankPos;
+      vd.indices = bankIdx;
+      vd.normals = normals;
+      vd.uvs = bankUv;
+      vd.applyToMesh(bm, false);
+      bm.material = this.bankMat;
+      bm.receiveShadows = true;
+      bm.isPickable = false;
+      bm.freezeWorldMatrix();
+      meshes.push(bm);
+    }
+
     const isInWater = (x: number, z: number): boolean => {
       for (const poly of waterPolysForTest) {
         if (pointInRing(x, z, poly.outer)) {
@@ -202,6 +258,7 @@ export class WaterManager {
 
   dispose(): void {
     this.waterMat.dispose(true, true);
+    this.bankMat.dispose();
     for (const m of this.landuseMats.values()) m.dispose();
   }
 

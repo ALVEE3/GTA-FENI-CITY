@@ -42,6 +42,9 @@ export class WorldManager {
   private readonly activeChunks = new Map<string, ActiveVectorChunk>();
   private readonly pendingKeys = new Set<string>();
   private readonly missingChunkKeys = new Set<string>();
+  private readonly readyToBuild = new Map<string, { cx: number; cz: number; data: ChunkData; prio: number }>();
+  private generation = 0;
+  private isTeleporting = false;
   private shadowGenerator: ShadowGenerator | null;
   private vegetationDensity: number;
   private activeRadiusChunks = 2;
@@ -99,6 +102,41 @@ export class WorldManager {
   }
 
   /**
+   * Find a nearby open position outside any building footprint (prevents teleporting inside walls).
+   */
+  findSafeOpenSpot(x: number, z: number): { x: number; z: number } {
+    const colliders = this.getNearbyColliders(x, z);
+    const isBlocked = (px: number, pz: number): boolean => {
+      for (const c of colliders) {
+        if (px < c.minX - 1.2 || px > c.maxX + 1.2 || pz < c.minZ - 1.2 || pz > c.maxZ + 1.2) continue;
+        // Quick point-in-polygon check via inline ray cast
+        let inside = false;
+        const r = c.outer;
+        for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+          const xi = r[i][0];
+          const zi = r[i][1];
+          const xj = r[j][0];
+          const zj = r[j][1];
+          if (zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-12) + xi) inside = !inside;
+        }
+        if (inside) return true;
+      }
+      return false;
+    };
+
+    if (!isBlocked(x, z)) return { x, z };
+    for (let rad = 4; rad <= 52; rad += 4) {
+      for (let a = 0; a < 12; a++) {
+        const ang = (a / 12) * Math.PI * 2;
+        const cx = x + Math.cos(ang) * rad;
+        const cz = z + Math.sin(ang) * rad;
+        if (!isBlocked(cx, cz)) return { x: cx, z: cz };
+      }
+    }
+    return { x, z };
+  }
+
+  /**
    * Collect building colliders within the player's current and adjacent chunks.
    */
   getNearbyColliders(x: number, z: number): BuildingCollider[] {
@@ -130,6 +168,32 @@ export class WorldManager {
   }
 
   /**
+   * Flush all loaded chunks and pending queues cleanly before loading around a distant teleport target.
+   * Prevents chunk pileups (30+ chunks) and WebGPU visibility stalls across back-to-back long teleports.
+   */
+  async clearAndReloadAround(x: number, z: number): Promise<void> {
+    this.generation++;
+    this.isTeleporting = true;
+    try {
+      this.vectorLoader.cancelAll();
+      this.terrain.cancelAllPending();
+      this.readyToBuild.clear();
+      this.pendingKeys.clear();
+      for (const ch of this.activeChunks.values()) {
+        for (const m of ch.meshes) m.dispose();
+        this.landmarks.removeLandmarks(ch.landmarkIds);
+      }
+      this.activeChunks.clear();
+      const cc = worldToChunk(x, z, this.chunkSize);
+      this.terrain.unloadOutside(cc.cx, cc.cz, 1);
+      this.lastCenterKey = cc.key;
+      await this.preloadAround(x, z);
+    } finally {
+      this.isTeleporting = false;
+    }
+  }
+
+  /**
    * Preload spawn chunk and immediate neighbors so the player never starts in void.
    */
   async preloadAround(x: number, z: number, onProgress?: (done: number, total: number) => void): Promise<void> {
@@ -153,17 +217,44 @@ export class WorldManager {
   update(playerX: number, playerZ: number, moveDirX = 0, moveDirZ = 0, dt = 0.016): void {
     this.water.update(dt);
     this.landmarks.update(dt);
+    if (this.isTeleporting) return;
+
+    // Amortize GPU mesh construction: build at most 1 queued chunk per frame
+    // to prevent chunk-crossing frame-time spikes while sprinting.
+    if (this.readyToBuild.size > 0) {
+      let bestKey: string | null = null;
+      let bestPrio = Infinity;
+      for (const [k, item] of this.readyToBuild.entries()) {
+        const dist = Math.hypot((item.cx + 0.5) * this.chunkSize - playerX, (item.cz + 0.5) * this.chunkSize - playerZ);
+        if (dist < bestPrio) {
+          bestPrio = dist;
+          bestKey = k;
+        }
+      }
+      if (bestKey) {
+        const item = this.readyToBuild.get(bestKey)!;
+        this.readyToBuild.delete(bestKey);
+        this.commitChunkBuild(bestKey, item.cx, item.cz, item.data);
+      }
+    }
 
     const cc = worldToChunk(playerX, playerZ, this.chunkSize);
-    if (cc.key === this.lastCenterKey && this.pendingKeys.size === 0) return;
+    if (cc.key === this.lastCenterKey && this.pendingKeys.size === 0 && this.readyToBuild.size === 0) return;
     this.lastCenterKey = cc.key;
 
     const r = this.activeRadiusChunks;
     const terrainR = r + 1;
 
-    // Unload distant vector chunks safely
+    // Discard queued builds that are already out of range
+    for (const [k, item] of this.readyToBuild.entries()) {
+      if (Math.abs(item.cx - cc.cx) > r || Math.abs(item.cz - cc.cz) > r) {
+        this.readyToBuild.delete(k);
+      }
+    }
+
+    // Unload distant vector chunks strictly beyond active radius (keeps Mohipal/hubs capped cleanly)
     for (const [key, ch] of this.activeChunks.entries()) {
-      if (Math.abs(ch.cx - cc.cx) > r + 1 || Math.abs(ch.cz - cc.cz) > r + 1) {
+      if (Math.abs(ch.cx - cc.cx) > r || Math.abs(ch.cz - cc.cz) > r) {
         for (const m of ch.meshes) {
           m.dispose();
         }
@@ -171,7 +262,7 @@ export class WorldManager {
         this.activeChunks.delete(key);
       }
     }
-    this.terrain.unloadOutside(cc.cx, cc.cz, terrainR + 1);
+    this.terrain.unloadOutside(cc.cx, cc.cz, terrainR);
 
     // Queue surrounding terrain (wider radius) & vector chunks prioritized in movement direction
     const toLoad: Array<{ cx: number; cz: number; prio: number }> = [];
@@ -180,7 +271,7 @@ export class WorldManager {
         const cx = cc.cx + dx;
         const cz = cc.cz + dz;
         const key = `${cx}_${cz}`;
-        if (this.activeChunks.has(key) || this.pendingKeys.has(key)) continue;
+        if (this.activeChunks.has(key) || this.pendingKeys.has(key) || this.readyToBuild.has(key)) continue;
         const dist = Math.hypot(dx, dz);
         const dot = moveDirX * dx + moveDirZ * dz;
         const prio = dist - Math.max(0, dot) * 0.45;
@@ -189,7 +280,7 @@ export class WorldManager {
     }
     toLoad.sort((a, b) => a.prio - b.prio);
     for (const item of toLoad) {
-      void this.loadChunk(item.cx, item.cz, item.prio);
+      void this.loadChunk(item.cx, item.cz, item.prio, false);
     }
 
     // Horizon terrain ring
@@ -206,6 +297,7 @@ export class WorldManager {
 
   dispose(): void {
     this.vectorLoader.cancelAll();
+    this.readyToBuild.clear();
     for (const ch of this.activeChunks.values()) {
       for (const m of ch.meshes) m.dispose();
     }
@@ -218,13 +310,15 @@ export class WorldManager {
     this.terrain.dispose();
   }
 
-  private async loadChunk(cx: number, cz: number, priority: number): Promise<void> {
+  private async loadChunk(cx: number, cz: number, priority: number, immediate = true): Promise<void> {
     const key = `${cx}_${cz}`;
-    if (this.activeChunks.has(key) || this.pendingKeys.has(key)) return;
+    if (this.activeChunks.has(key) || this.pendingKeys.has(key) || this.readyToBuild.has(key)) return;
+    const gen = this.generation;
     this.pendingKeys.add(key);
 
     try {
       await this.terrain.ensureChunk(cx, cz, priority);
+      if (gen !== this.generation) return;
       const file = this.chunkIndexMap.get(key);
       if (!file) {
         this.missingChunkKeys.add(key);
@@ -241,53 +335,64 @@ export class WorldManager {
           return (await res.json()) as ChunkData;
         },
       });
-      if (!data || this.activeChunks.has(key)) return;
+      if (gen !== this.generation || !data || this.activeChunks.has(key)) return;
 
-      const meshes: Mesh[] = [];
-      const roadBuilt = this.roads.buildChunkRoads(key, data.roads, data.rails, this.terrain);
-      meshes.push(...roadBuilt.meshes);
-
-      const waterBuilt = this.water.buildChunkWaterAndLanduse(
-        key,
-        data.water,
-        data.waterways,
-        data.landuse,
-        this.terrain
-      );
-      meshes.push(...waterBuilt.meshes);
-
-      const bldgBuilt = this.buildings.buildChunkBuildings(key, data.buildings, this.shadowGenerator);
-      meshes.push(...bldgBuilt.meshes);
-
-      const vegMeshes = this.vegetation.buildChunkVegetation(
-        key,
-        data.trees,
-        data.landuse,
-        this.terrain,
-        bldgBuilt.colliders,
-        roadBuilt.isNearRoad,
-        waterBuilt.isInWater,
-        this.vegetationDensity
-      );
-      meshes.push(...vegMeshes);
-
-      const addedLms = this.landmarks.addChunkPois(key, data.pois, this.terrain);
-
-      this.activeChunks.set(key, {
-        key,
-        cx,
-        cz,
-        meshes,
-        colliders: bldgBuilt.colliders,
-        landmarkIds: addedLms.map((l) => l.id),
-        getRoadHeight: roadBuilt.getSurfaceHeight,
-      });
+      if (immediate) {
+        this.commitChunkBuild(key, cx, cz, data);
+      } else {
+        this.readyToBuild.set(key, { cx, cz, data, prio: priority });
+      }
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
         console.warn(`[WorldManager] Recoverable error loading chunk ${key}:`, err);
       }
     } finally {
-      this.pendingKeys.delete(key);
+      if (gen === this.generation) {
+        this.pendingKeys.delete(key);
+      }
     }
+  }
+
+  private commitChunkBuild(key: string, cx: number, cz: number, data: ChunkData): void {
+    if (this.activeChunks.has(key)) return;
+    const meshes: Mesh[] = [];
+    const roadBuilt = this.roads.buildChunkRoads(key, data.roads, data.rails, this.terrain);
+    meshes.push(...roadBuilt.meshes);
+
+    const waterBuilt = this.water.buildChunkWaterAndLanduse(
+      key,
+      data.water,
+      data.waterways,
+      data.landuse,
+      this.terrain
+    );
+    meshes.push(...waterBuilt.meshes);
+
+    const bldgBuilt = this.buildings.buildChunkBuildings(key, data.buildings, this.shadowGenerator);
+    meshes.push(...bldgBuilt.meshes);
+
+    const vegMeshes = this.vegetation.buildChunkVegetation(
+      key,
+      data.trees,
+      data.landuse,
+      this.terrain,
+      bldgBuilt.colliders,
+      roadBuilt.isNearRoad,
+      waterBuilt.isInWater,
+      this.vegetationDensity
+    );
+    meshes.push(...vegMeshes);
+
+    const addedLms = this.landmarks.addChunkPois(key, data.pois, this.terrain);
+
+    this.activeChunks.set(key, {
+      key,
+      cx,
+      cz,
+      meshes,
+      colliders: bldgBuilt.colliders,
+      landmarkIds: addedLms.map((l) => l.id),
+      getRoadHeight: roadBuilt.getSurfaceHeight,
+    });
   }
 }

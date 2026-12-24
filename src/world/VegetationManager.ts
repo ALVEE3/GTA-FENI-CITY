@@ -1,10 +1,8 @@
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
-import '@babylonjs/core/Meshes/thinInstanceMesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { pointInPolygonWithHoles } from './BuildingManager';
 import type { TerrainManager } from './TerrainManager';
@@ -31,14 +29,13 @@ function hashKey(key: string): number {
 }
 
 /**
- * GPU-instanced tropical vegetation (thin instances) using verified OSM tree nodes
- * plus deterministic seeded scatter strictly inside mapped wood/orchard/park/grass polygons.
- * Never places trees on roads, buildings, or water.
+ * Generates batched tropical delta vegetation per chunk (1 merged trunk mesh + 1 merged canopy mesh).
+ * Uses verified OSM tree nodes, mapped park/wood/orchard polygons, and deterministic rural Bangladesh
+ * scenery strictly outside roads, buildings, and water bodies.
+ * Using merged geometry avoids WebGPU thin-instance quirks while keeping only 2 draw calls per chunk.
  */
 export class VegetationManager {
   private readonly scene: Scene;
-  private readonly trunkProto: Mesh;
-  private readonly canopyProto: Mesh;
   private readonly trunkMat: PBRMaterial;
   private readonly canopyMat: PBRMaterial;
 
@@ -46,20 +43,14 @@ export class VegetationManager {
     this.scene = scene;
 
     this.trunkMat = new PBRMaterial('vegTrunkMat', scene);
-    this.trunkMat.albedoColor = new Color3(0.32, 0.24, 0.16);
+    this.trunkMat.albedoColor = new Color3(0.32, 0.23, 0.15);
     this.trunkMat.roughness = 0.95;
+    this.trunkMat.metallic = 0.0;
 
     this.canopyMat = new PBRMaterial('vegCanopyMat', scene);
-    this.canopyMat.albedoColor = new Color3(0.18, 0.42, 0.18);
+    this.canopyMat.albedoColor = new Color3(0.16, 0.4, 0.16);
     this.canopyMat.roughness = 0.88;
-
-    this.trunkProto = CreateCylinder('treeTrunkProto', { height: 3.4, diameterTop: 0.34, diameterBottom: 0.56, tessellation: 6 }, scene);
-    this.trunkProto.material = this.trunkMat;
-    this.trunkProto.isVisible = false;
-
-    this.canopyProto = CreateIcoSphere('treeCanopyProto', { radius: 2.35, subdivisions: 1 }, scene);
-    this.canopyProto.material = this.canopyMat;
-    this.canopyProto.isVisible = false;
+    this.canopyMat.metallic = 0.0;
   }
 
   buildChunkVegetation(
@@ -77,25 +68,25 @@ export class VegetationManager {
 
     const insideAnyBuilding = (x: number, z: number): boolean => {
       for (const c of colliders) {
-        if (x >= c.minX - 1.2 && x <= c.maxX + 1.2 && z >= c.minZ - 1.2 && z <= c.maxZ + 1.2) {
+        if (x >= c.minX - 1.5 && x <= c.maxX + 1.5 && z >= c.minZ - 1.5 && z <= c.maxZ + 1.5) {
           if (pointInPolygonWithHoles(x, z, c.outer, c.holes)) return true;
         }
       }
       return false;
     };
 
-    // 1. Verified OSM trees (always kept)
+    // 1. Verified OSM trees
     for (const [x, z] of osmTrees) {
-      if (isNearRoad(x, z, 1.8) || isInWater(x, z) || insideAnyBuilding(x, z)) continue;
-      positions.push({ x, z, scale: 0.85 + rand() * 0.5, rot: rand() * Math.PI * 2 });
+      if (isNearRoad(x, z, 2.0) || isInWater(x, z) || insideAnyBuilding(x, z)) continue;
+      positions.push({ x, z, scale: 0.9 + rand() * 0.55, rot: rand() * Math.PI * 2 });
     }
 
-    // 2. Deterministic scatter inside mapped wood/orchard/park/grass polygons (marked procedural)
-    const maxScatter = Math.round(90 * Math.max(0.15, Math.min(1.0, density)));
+    // 2. Deterministic scatter inside mapped wood/orchard/park/garden polygons
+    const maxScatter = Math.round(90 * Math.max(0.2, Math.min(1.0, density)));
     let added = 0;
     for (const lu of landuse) {
       if (!['wood', 'forest', 'orchard', 'park', 'garden'].includes(lu.k)) continue;
-      const target = lu.k === 'wood' || lu.k === 'forest' ? 18 : 10;
+      const target = lu.k === 'wood' || lu.k === 'forest' ? 22 : 12;
       for (const poly of lu.polys) {
         if (poly.outer.length < 3 || added >= maxScatter) continue;
         let minX = Infinity;
@@ -108,65 +99,94 @@ export class VegetationManager {
           if (z < minZ) minZ = z;
           if (z > maxZ) maxZ = z;
         }
-        const tries = Math.min(60, target * 4);
+        const tries = Math.min(64, target * 4);
         let placed = 0;
         for (let t = 0; t < tries && placed < target && added < maxScatter; t++) {
           const x = minX + rand() * (maxX - minX);
           const z = minZ + rand() * (maxZ - minZ);
           if (!pointInPolygonWithHoles(x, z, poly.outer, poly.holes)) continue;
-          if (isNearRoad(x, z, 2.2) || isInWater(x, z) || insideAnyBuilding(x, z)) continue;
-          positions.push({ x, z, scale: 0.78 + rand() * 0.65, rot: rand() * Math.PI * 2 });
+          if (isNearRoad(x, z, 2.8) || isInWater(x, z) || insideAnyBuilding(x, z)) continue;
+          positions.push({ x, z, scale: 0.85 + rand() * 0.75, rot: rand() * Math.PI * 2 });
           placed++;
           added++;
         }
       }
     }
 
+    // 3. Procedural rural Bangladesh delta tree cover (clearly procedural scenery):
+    // Denser in rural/semi-urban chunks, sparse in dense urban town centre.
+    const [cxStr, czStr] = chunkKey.split('_');
+    const cx = Number(cxStr);
+    const cz = Number(czStr);
+    if (Number.isFinite(cx) && Number.isFinite(cz) && colliders.length < 240) {
+      const ruralFactor = Math.max(0.28, 1.0 - colliders.length / 260);
+      const ruralTarget = Math.round(44 * ruralFactor * Math.max(0.3, Math.min(1.0, density)));
+      const x0 = cx * 512;
+      const z0 = cz * 512;
+      let placed = 0;
+      for (let t = 0; t < ruralTarget * 5 && placed < ruralTarget; t++) {
+        const x = x0 + 10 + rand() * 492;
+        const z = z0 + 10 + rand() * 492;
+        if (isNearRoad(x, z, 5.5) || isInWater(x, z) || insideAnyBuilding(x, z)) continue;
+        positions.push({ x, z, scale: 0.9 + rand() * 0.95, rot: rand() * Math.PI * 2 });
+        placed++;
+      }
+    }
+
     if (positions.length === 0) return [];
 
-    const trunks = this.trunkProto.clone(`trunks_${chunkKey}`);
-    const canopies = this.canopyProto.clone(`canopies_${chunkKey}`);
-    trunks.isVisible = true;
-    canopies.isVisible = true;
-    trunks.isPickable = false;
-    canopies.isPickable = false;
-
-    const trunkMats = new Float32Array(positions.length * 16);
-    const canopyMats = new Float32Array(positions.length * 16);
-    const matTmp = Matrix.Identity();
-    const scaleVec = new Vector3();
-    const posVec = new Vector3();
-    const q = new Quaternion(0, 0, 0, 1);
-
+    const trunks: Mesh[] = [];
+    const canopies: Mesh[] = [];
     for (let i = 0; i < positions.length; i++) {
       const p = positions[i];
       const groundY = terrain.sampleHeight(p.x, p.z);
-      q.set(0, Math.sin(p.rot * 0.5), 0, Math.cos(p.rot * 0.5));
 
-      scaleVec.set(p.scale, p.scale, p.scale);
-      posVec.set(p.x, groundY + 1.6 * p.scale, p.z);
-      Matrix.ComposeToRef(scaleVec, q, posVec, matTmp);
-      matTmp.copyToArray(trunkMats, i * 16);
+      const tr = CreateCylinder(
+        `tr_${chunkKey}_${i}`,
+        { height: 4.0 * p.scale, diameterTop: 0.36 * p.scale, diameterBottom: 0.62 * p.scale, tessellation: 6 },
+        this.scene
+      );
+      tr.position.set(p.x, groundY + 1.8 * p.scale, p.z);
+      tr.material = this.trunkMat;
+      tr.bakeCurrentTransformIntoVertices();
+      trunks.push(tr);
 
-      scaleVec.set(p.scale * 1.15, p.scale * 0.92, p.scale * 1.15);
-      posVec.set(p.x, groundY + 4.1 * p.scale, p.z);
-      Matrix.ComposeToRef(scaleVec, q, posVec, matTmp);
-      matTmp.copyToArray(canopyMats, i * 16);
+      const cn = CreateIcoSphere(
+        `cn_${chunkKey}_${i}`,
+        { radius: 2.75 * p.scale, subdivisions: 1 },
+        this.scene
+      );
+      cn.scaling.set(1.18, 0.85, 1.18);
+      cn.position.set(p.x, groundY + 4.8 * p.scale, p.z);
+      cn.rotation.y = p.rot;
+      cn.material = this.canopyMat;
+      cn.bakeCurrentTransformIntoVertices();
+      canopies.push(cn);
     }
 
-    trunks.thinInstanceSetBuffer('matrix', trunkMats, 16, true);
-    canopies.thinInstanceSetBuffer('matrix', canopyMats, 16, true);
-    trunks.thinInstanceRefreshBoundingInfo(true);
-    canopies.thinInstanceRefreshBoundingInfo(true);
-    trunks.freezeWorldMatrix();
-    canopies.freezeWorldMatrix();
-
-    return [trunks, canopies];
+    const out: Mesh[] = [];
+    const mTrunk = trunks.length === 1 ? trunks[0] : Mesh.MergeMeshes(trunks, true, true, undefined, false, false);
+    if (mTrunk) {
+      mTrunk.name = `veg_trunks_${chunkKey}`;
+      mTrunk.material = this.trunkMat;
+      mTrunk.receiveShadows = true;
+      mTrunk.isPickable = false;
+      mTrunk.freezeWorldMatrix();
+      out.push(mTrunk);
+    }
+    const mCanopy = canopies.length === 1 ? canopies[0] : Mesh.MergeMeshes(canopies, true, true, undefined, false, false);
+    if (mCanopy) {
+      mCanopy.name = `veg_canopies_${chunkKey}`;
+      mCanopy.material = this.canopyMat;
+      mCanopy.receiveShadows = true;
+      mCanopy.isPickable = false;
+      mCanopy.freezeWorldMatrix();
+      out.push(mCanopy);
+    }
+    return out;
   }
 
   dispose(): void {
-    this.trunkProto.dispose();
-    this.canopyProto.dispose();
     this.trunkMat.dispose();
     this.canopyMat.dispose();
   }

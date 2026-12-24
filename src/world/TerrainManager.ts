@@ -83,6 +83,10 @@ export class TerrainManager {
     return this.loaded.has(key);
   }
 
+  cancelAllPending(): void {
+    this.loader.cancelAll();
+  }
+
   /**
    * Ensure terrain chunk is loaded and return its Float32 height grid.
    */

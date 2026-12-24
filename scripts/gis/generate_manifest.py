@@ -23,15 +23,21 @@ def main() -> int:
     clip_summary = read_json(inter_dir / "clip_summary.json")
     origin_info = read_json(inter_dir / "terrain_origin.json")
     export_summary = read_json(inter_dir / "export_summary.json")
+    lged_report = read_json(inter_dir / "lged_merge_report.json") if (inter_dir / "lged_merge_report.json").exists() else None
+    full_mode = bool(cfg.get("exportFullUpazila", False))
 
     manifest: dict[str, Any] = {
         "schemaVersion": "1.0.0",
-        "worldVersion": "0.1.0-vertical-slice",
+        "worldVersion": "0.2.0-full-upazila" if full_mode else "0.1.0-vertical-slice",
         "generatedAt": utc_now_iso(),
         "projectId": cfg["projectId"],
         "projectName": cfg["projectName"],
         "coverage": {
-            "scope": "Full Upazila boundary + DEM terrain index + overview vectors; high-detail buildings/roads/landuse/POIs exported for Feni Town Centre vertical slice.",
+            "scope": (
+                "Full Feni Sadar Upazila + 1 km buffer: DEM terrain, boundaries, OSM + LGED deduplicated roads/POIs, buildings, water, and landuse streamed in 512 m chunks."
+                if full_mode
+                else "Full Upazila boundary + DEM terrain index + overview vectors; high-detail buildings/roads/landuse/POIs exported for Feni Town Centre vertical slice."
+            ),
             "officialAreaKm2": val_report["adminVerification"]["hdxAreaKm2"],
             "streamingBufferMeters": cfg["streamingBufferMeters"],
             "subdivisionsCount": val_report["adminVerification"]["adm4CountInsideHdxBoundary"],
@@ -74,6 +80,7 @@ def main() -> int:
             "Bangladesh Bureau of Statistics (BBS) / OCHA ROAP via HDX COD-AB (CC BY-IGO)",
             "geoBoundaries BGD ADM3 & ADM4 (BBS / OCHA ROAP, CC BY 3.0 IGO)",
             "© OpenStreetMap contributors (ODbL 1.0)",
+            "Local Government Engineering Department (LGED) via HDX (legacy HR.info terms — rural roads, education & health POIs)",
             "Copernicus DEM GLO-30 — WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH",
         ],
     }
@@ -81,7 +88,11 @@ def main() -> int:
     provenance = {
         "generatedAt": utc_now_iso(),
         "acquiredDatasets": receipt["acquiredDatasets"],
-        "missingManualDatasets": receipt["missingManualDatasets"],
+        "lgedMerge": lged_report,
+        "missingManualDatasets": [
+            m for m in receipt["missingManualDatasets"]
+            if not (lged_report and "LGED" in m.get("dataset", ""))
+        ],
     }
 
     qc_report = {
@@ -91,13 +102,14 @@ def main() -> int:
         "demInspection": val_report["demInspection"],
         "reprojectedCounts": reproj_summary["featureCounts"],
         "clippedCounts": clip_summary["layers"],
+        "lgedMerge": lged_report,
         "exportSummary": export_summary,
         "warnings": val_report["warnings"],
         "honestyStatement": (
             "Ordinary building heights lacking OSM height tags are explicitly labeled "
-            "'estimated_from_osm_levels' or 'estimated_from_class'. Survey of Bangladesh / NSDI "
-            "and LGED vector datasets are not yet acquired and are tracked as pending manual steps. "
-            "No buildings, roads, or boundaries have been fabricated."
+            "'estimated_from_osm_levels' or 'estimated_from_class'. LGED rural roads/POIs from HDX "
+            "are deduplicated against OSM (12 m road buffer / 35 m POI buffer) and explicitly tagged "
+            "source='lged'. Survey of Bangladesh / NSDI vector layers remain pending manual registration."
         ),
     }
 

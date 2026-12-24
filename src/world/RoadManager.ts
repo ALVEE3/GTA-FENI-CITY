@@ -1,6 +1,8 @@
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
@@ -28,6 +30,7 @@ export class RoadManager {
   private readonly shoulderMat: PBRMaterial;
   private readonly unpavedMat: PBRMaterial;
   private readonly railMat: PBRMaterial;
+  private readonly concretePierMat: PBRMaterial;
 
   constructor(scene: Scene) {
     this.scene = scene;
@@ -60,6 +63,11 @@ export class RoadManager {
     this.railMat.metallic = 0.12;
     this.railMat.backFaceCulling = false;
     this.railMat.zOffset = -4;
+
+    this.concretePierMat = new PBRMaterial('bridgePierMat', scene);
+    this.concretePierMat.albedoColor = new Color3(0.68, 0.67, 0.64);
+    this.concretePierMat.roughness = 0.88;
+    this.concretePierMat.metallic = 0.05;
   }
 
   buildChunkRoads(
@@ -85,8 +93,23 @@ export class RoadManager {
     const railPos: number[] = [];
     const railIdx: number[] = [];
     const railUv: number[] = [];
+    const bridgeParts: Mesh[] = [];
 
     const roadSegsForQuery: Array<{ a: Vec2; b: Vec2; halfW: number; bridgeY: number | null }> = [];
+    const nodeMap = new Map<string, { x: number; z: number; deg: number; maxHalfW: number; maxLift: number; isPaved: boolean }>();
+
+    const touchNode = (pt: Vec2, halfW: number, lift: number, isPaved: boolean) => {
+      const k = `${Math.round(pt[0] * 2)}_${Math.round(pt[1] * 2)}`;
+      const cur = nodeMap.get(k);
+      if (!cur) {
+        nodeMap.set(k, { x: pt[0], z: pt[1], deg: 1, maxHalfW: halfW, maxLift: lift, isPaved });
+      } else {
+        cur.deg++;
+        cur.maxHalfW = Math.max(cur.maxHalfW, halfW);
+        cur.maxLift = Math.max(cur.maxLift, lift);
+        cur.isPaved = cur.isPaved || isPaved;
+      }
+    };
 
     for (const r of roads) {
       if (r.p.length < 2) continue;
@@ -100,7 +123,7 @@ export class RoadManager {
           : r.c === 'upazila_road'
           ? 0.22
           : 0.18;
-      const bridgeLift = r.br ? 0.65 + Math.max(0, r.ly) * 2.5 : 0;
+      const bridgeLift = r.br ? 0.65 + Math.max(1, r.ly) * 4.5 : 0;
       const yLift = baseLift + bridgeLift;
       const halfW = Math.max(1.2, r.w * 0.5);
 
@@ -115,6 +138,61 @@ export class RoadManager {
         isUnpaved ? unpavedUv : pavedUv
       );
 
+      // Add concrete piers + side parapet guardrails along verified OSM bridges/flyovers
+      // (e.g., Mohipal 6-Lane Flyover osm:way/1110572038, Muhuri Bridge, Lemua Bridge)
+      if (r.br && bridgeLift >= 2.0) {
+        let accum = 0;
+        for (let i = 0; i < sampled.length - 1; i++) {
+          const [x0, z0] = sampled[i];
+          const [x1, z1] = sampled[i + 1];
+          const segLen = Math.hypot(x1 - x0, z1 - z0);
+          if (segLen < 0.5) continue;
+          const dx = (x1 - x0) / segLen;
+          const dz = (z1 - z0) / segLen;
+          const nx = -dz;
+          const nz = dx;
+          const deckY0 = terrain.sampleHeight(x0, z0) + yLift;
+          const deckY1 = terrain.sampleHeight(x1, z1) + yLift;
+          const midY = (deckY0 + deckY1) * 0.5;
+          const yaw = Math.atan2(dx, dz);
+
+          // Left & right parapet guardrails
+          for (const side of [-1, 1]) {
+            const rail = CreateBox(
+              `br_rail_${chunkKey}_${i}_${side}`,
+              { width: 0.45, height: 1.05, depth: segLen + 0.2 },
+              this.scene
+            );
+            rail.position.set(
+              (x0 + x1) * 0.5 + nx * side * (halfW + 0.15),
+              midY + 0.45,
+              (z0 + z1) * 0.5 + nz * side * (halfW + 0.15)
+            );
+            rail.rotation.y = yaw;
+            rail.material = this.concretePierMat;
+            rail.bakeCurrentTransformIntoVertices();
+            bridgeParts.push(rail);
+          }
+
+          // Cylindrical support piers every ~28 m
+          accum += segLen;
+          if (accum >= 28 || i === 0) {
+            accum = 0;
+            const groundY = terrain.sampleHeight(x0, z0);
+            const h = Math.max(1.5, deckY0 - groundY + 1.0);
+            const pier = CreateCylinder(
+              `br_pier_${chunkKey}_${i}`,
+              { height: h, diameter: Math.min(2.2, halfW * 0.35), tessellation: 8 },
+              this.scene
+            );
+            pier.position.set(x0, groundY + h * 0.5 - 1.0, z0);
+            pier.material = this.concretePierMat;
+            pier.bakeCurrentTransformIntoVertices();
+            bridgeParts.push(pier);
+          }
+        }
+      }
+
       // Add subtle gravel/concrete shoulder strictly underneath ALL paved road surfaces
       if (!isUnpaved && r.w >= 4.5) {
         this.appendRibbon(
@@ -128,6 +206,12 @@ export class RoadManager {
         );
       }
 
+      for (let i = 0; i < r.p.length; i++) {
+        if (i === 0 || i === r.p.length - 1 || r.p.length > 2) {
+          touchNode(r.p[i], halfW, yLift, !isUnpaved);
+        }
+      }
+
       for (let i = 0; i < r.p.length - 1; i++) {
         roadSegsForQuery.push({
           a: r.p[i],
@@ -136,6 +220,21 @@ export class RoadManager {
           bridgeY: r.br ? yLift : null,
         });
       }
+    }
+
+    // Smooth rounded junction discs at multi-road vertices (degree >= 3)
+    for (const node of nodeMap.values()) {
+      if (node.deg < 3) continue;
+      this.appendJunctionDisc(
+        node.x,
+        node.z,
+        node.maxHalfW * 1.05,
+        node.maxLift - 0.008,
+        terrain,
+        node.isPaved ? pavedPos : unpavedPos,
+        node.isPaved ? pavedIdx : unpavedIdx,
+        node.isPaved ? pavedUv : unpavedUv
+      );
     }
 
     for (const rl of rails) {
@@ -148,6 +247,20 @@ export class RoadManager {
     if (unpavedIdx.length > 0) meshes.push(this.finalizeMesh(`road_up_${chunkKey}`, unpavedPos, unpavedIdx, unpavedUv, this.unpavedMat));
     if (pavedIdx.length > 0) meshes.push(this.finalizeMesh(`road_pv_${chunkKey}`, pavedPos, pavedIdx, pavedUv, this.asphaltMat));
     if (railIdx.length > 0) meshes.push(this.finalizeMesh(`rail_${chunkKey}`, railPos, railIdx, railUv, this.railMat));
+    if (bridgeParts.length > 0) {
+      const mergedBr =
+        bridgeParts.length === 1
+          ? bridgeParts[0]
+          : Mesh.MergeMeshes(bridgeParts, true, true, undefined, false, false);
+      if (mergedBr) {
+        mergedBr.name = `bridge_struct_${chunkKey}`;
+        mergedBr.material = this.concretePierMat;
+        mergedBr.receiveShadows = true;
+        mergedBr.isPickable = false;
+        mergedBr.freezeWorldMatrix();
+        meshes.push(mergedBr);
+      }
+    }
 
     const isNearRoad = (x: number, z: number, pad = 2.0): boolean => {
       for (const s of roadSegsForQuery) {
@@ -176,6 +289,7 @@ export class RoadManager {
     this.shoulderMat.dispose();
     this.unpavedMat.dispose();
     this.railMat.dispose();
+    this.concretePierMat.dispose();
   }
 
   private subdivideLine(pts: Vec2[], maxStepM: number): Vec2[] {
@@ -238,6 +352,33 @@ export class RoadManager {
         const v3 = v0 + 3;
         indices.push(v0, v1, v2, v1, v3, v2);
       }
+    }
+  }
+
+  private appendJunctionDisc(
+    cx: number,
+    cz: number,
+    radius: number,
+    yLift: number,
+    terrain: TerrainManager,
+    positions: number[],
+    indices: number[],
+    uvs: number[]
+  ): void {
+    const segs = 12;
+    const base = positions.length / 3;
+    const cy = terrain.sampleHeight(cx, cz) + yLift;
+    positions.push(cx, cy, cz);
+    uvs.push(0.15, 0.5);
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const px = cx + Math.cos(a) * radius;
+      const pz = cz + Math.sin(a) * radius;
+      positions.push(px, Math.max(cy, terrain.sampleHeight(px, pz) + yLift * 0.9), pz);
+      uvs.push(0.15, 0.5);
+    }
+    for (let i = 1; i <= segs; i++) {
+      indices.push(base, base + i, base + i + 1);
     }
   }
 

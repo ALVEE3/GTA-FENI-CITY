@@ -18,6 +18,7 @@
   "chunkSizeMeters": 512,
   "terrainGridSize": 65,
   "streamingBufferMeters": 1000,
+  "exportFullUpazila": true,
   "verticalSlice": {
     "label": "Feni Town Centre Vertical Slice",
     "halfExtentMeters": 1536,

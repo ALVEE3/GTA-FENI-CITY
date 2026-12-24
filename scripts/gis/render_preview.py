@@ -30,16 +30,17 @@ def main() -> int:
     unions = gpd.read_file(inter_dir / "boundary_unions.gpkg")
     buf = gpd.read_file(inter_dir / "boundary_streaming_buffer.gpkg")
     osm_chk = gpd.read_file(inter_dir / "boundary_osm_crosscheck.gpkg") if (inter_dir / "boundary_osm_crosscheck.gpkg").exists() else None
-    roads = gpd.read_file(inter_dir / "roads_clipped.gpkg")
+    roads_file = inter_dir / "roads_merged.gpkg" if (inter_dir / "roads_merged.gpkg").exists() else inter_dir / "roads_clipped.gpkg"
+    roads = gpd.read_file(roads_file)
     rails = gpd.read_file(inter_dir / "rails_clipped.gpkg")
     water = gpd.read_file(inter_dir / "water_polys_clipped.gpkg")
     buildings = gpd.read_file(inter_dir / "buildings_clipped.gpkg")
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 8), dpi=140, facecolor="#0e141b")
     fig.suptitle(
-        "Feni Sadar Upazila — Verified GIS Pipeline Preview (EPSG:32646 | Copernicus DEM GLO-30 | HDX COD-AB | geoBoundaries ADM4 | OSM)",
+        "Feni Sadar Upazila — Full Verified GIS Pipeline (EPSG:32646 | Copernicus DEM | HDX COD-AB | geoBoundaries ADM4 | OSM + LGED)",
         color="#f0f4f8",
-        fontsize=12.5,
+        fontsize=12.0,
         fontweight="bold",
         y=0.97,
     )
@@ -64,6 +65,9 @@ def main() -> int:
     if not water.empty:
         water.plot(ax=ax1, color="#0284c7", alpha=0.75, linewidth=0)
     major = roads[roads["roadClass"].isin(["national_highway", "national_highway_link", "regional_highway", "zila_road", "upazila_road"])]
+    lged_rural = roads[roads["source"] == "lged"] if "source" in roads.columns else roads.iloc[0:0]
+    if not lged_rural.empty:
+        lged_rural.plot(ax=ax1, color="#a78bfa", linewidth=0.35, alpha=0.6)
     if not major.empty:
         major.plot(ax=ax1, color="#f97316", linewidth=0.9, alpha=0.9)
     if not rails.empty:
@@ -93,7 +97,8 @@ def main() -> int:
             Patch(facecolor="none", edgecolor="#fde68a", linestyle="--", label="geoBoundaries ADM4"),
             Patch(facecolor="none", edgecolor="#fb7185", linestyle="-.", label="OSM Cross-Check"),
             Patch(facecolor="none", edgecolor="#94a3b8", linestyle=":", label="1 km Buffer"),
-            Patch(facecolor="none", edgecolor="#22c55e", linewidth=1.8, label="Vertical Slice (±1536 m)"),
+            Patch(facecolor="none", edgecolor="#a78bfa", linewidth=1.4, label="LGED Unique Rural Roads"),
+            Patch(facecolor="none", edgecolor="#22c55e", linewidth=1.8, label="Town-Centre Slice (±1536 m)"),
         ],
         loc="lower left",
         fontsize=7,

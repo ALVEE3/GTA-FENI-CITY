@@ -1,28 +1,36 @@
 {
-  "segmentCount": 4681,
-  "totalLengthKm": 1500.99,
+  "segmentCount": 6847,
+  "totalLengthKm": 2402.33,
   "missingSourceIds": 0,
   "invalidGeometries": 0,
   "tinySegmentsUnder0_1m": 0,
   "roadClassCounts": {
     "residential_street": 3868,
-    "union_or_local_road": 264,
+    "village_road_b": 1057,
+    "union_or_local_road": 431,
+    "village_road_a": 400,
+    "upazila_road": 304,
     "service_road": 195,
+    "zila_road": 193,
+    "national_highway": 161,
     "path": 133,
-    "zila_road": 83,
     "village_track": 75,
-    "national_highway": 31,
     "national_highway_link": 19,
-    "upazila_road": 8,
+    "regional_highway": 6,
     "pedestrian_way": 3,
     "zila_road_link": 2
   },
+  "sourceCounts": {
+    "osm": 4681,
+    "lged": 2166
+  },
   "widthSourceCounts": {
-    "estimated_from_class": 4603,
+    "estimated_from_class": 6587,
+    "verified_lged_crestwidth": 182,
     "estimated_from_lanes": 78
   },
-  "graphNodes": 55536,
-  "connectedComponents": 42,
-  "largestComponentNodeSharePct": 96.58,
+  "graphNodes": 84544,
+  "connectedComponents": 176,
+  "largestComponentNodeSharePct": 94.77,
   "note": "Disconnected small components are expected in raw OSM (private driveways/courtyards/service roads) until topological snapping & LGED merge in Phase 4."
 }

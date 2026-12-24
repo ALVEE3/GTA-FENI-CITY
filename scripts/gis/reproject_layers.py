@@ -232,9 +232,9 @@ def main() -> int:
             nom_gdf["geometry"] = nom_gdf.geometry.buffer(0)
             nom_gdf.to_file(inter_dir / "boundary_osm_crosscheck.gpkg", driver="GPKG")
 
-    # 2. Parse & deduplicate OSM elements from both Overpass files
+    # 2. Parse & deduplicate OSM elements from all available Overpass files
     raw_elements: list[dict[str, Any]] = []
-    for fname in ("osm_upazila_network.json", "osm_town_centre_detail.json"):
+    for fname in ("osm_upazila_network.json", "osm_town_centre_detail.json", "osm_full_upazila_detail.json"):
         p = raw_dir / "osm" / fname
         if p.exists():
             with p.open("r", encoding="utf-8") as f:
