@@ -68,7 +68,7 @@ export class VegetationManager {
 
     const insideAnyBuilding = (x: number, z: number): boolean => {
       for (const c of colliders) {
-        if (x >= c.minX - 1.5 && x <= c.maxX + 1.5 && z >= c.minZ - 1.5 && z <= c.maxZ + 1.5) {
+        if (x >= c.minX - 2.2 && x <= c.maxX + 2.2 && z >= c.minZ - 2.2 && z <= c.maxZ + 2.2) {
           if (pointInPolygonWithHoles(x, z, c.outer, c.holes)) return true;
         }
       }
@@ -114,21 +114,21 @@ export class VegetationManager {
     }
 
     // 3. Procedural rural Bangladesh delta tree cover (clearly procedural scenery):
-    // Denser in rural/semi-urban chunks, sparse in dense urban town centre.
+    // Denser in rural/semi-urban chunks, modest courtyard/parkside canopy in town centre.
     const [cxStr, czStr] = chunkKey.split('_');
     const cx = Number(cxStr);
     const cz = Number(czStr);
-    if (Number.isFinite(cx) && Number.isFinite(cz) && colliders.length < 240) {
-      const ruralFactor = Math.max(0.28, 1.0 - colliders.length / 260);
-      const ruralTarget = Math.round(44 * ruralFactor * Math.max(0.3, Math.min(1.0, density)));
+    if (Number.isFinite(cx) && Number.isFinite(cz) && colliders.length < 480) {
+      const ruralFactor = Math.max(0.22, 1.0 - colliders.length / 480);
+      const ruralTarget = Math.round(48 * ruralFactor * Math.max(0.3, Math.min(1.0, density)));
       const x0 = cx * 512;
       const z0 = cz * 512;
       let placed = 0;
-      for (let t = 0; t < ruralTarget * 5 && placed < ruralTarget; t++) {
+      for (let t = 0; t < ruralTarget * 8 && placed < ruralTarget; t++) {
         const x = x0 + 10 + rand() * 492;
         const z = z0 + 10 + rand() * 492;
-        if (isNearRoad(x, z, 5.5) || isInWater(x, z) || insideAnyBuilding(x, z)) continue;
-        positions.push({ x, z, scale: 0.9 + rand() * 0.95, rot: rand() * Math.PI * 2 });
+        if (isNearRoad(x, z, 3.8) || isInWater(x, z) || insideAnyBuilding(x, z)) continue;
+        positions.push({ x, z, scale: 0.85 + rand() * 0.9, rot: rand() * Math.PI * 2 });
         placed++;
       }
     }

@@ -1,8 +1,6 @@
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
-import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
@@ -20,54 +18,84 @@ function distPointToSegSq(px: number, pz: number, ax: number, az: number, bx: nu
   return (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
 }
 
+interface GeomBuf {
+  pos: number[];
+  idx: number[];
+  uv: number[];
+}
+
+const mkBuf = (): GeomBuf => ({ pos: [], idx: [], uv: [] });
+
 /**
- * Generates terrain-conforming 3D road ribbons with variable widths (source width or class fallback),
- * shoulders, subtle vertical layering to prevent z-fighting, bridge deck elevation, and rail beds.
+ * Generates clean, terrain-conforming 3D road geometry with:
+ * - Fine 5.5 m subdivision so terrain never pokes through road decks on slopes
+ * - Sloped earthen/gravel shoulders descending smoothly into terrain (no tall vertical slabs)
+ * - Solid borderless asphalt junction discs (no stray sideways centerlines)
+ * - Continuous sloped concrete box-girder bridge decks + sloped parapet walls (zero stair steps)
+ * - Centered cylindrical bridge piers with concrete footing plinths & properly sized cap beams
  */
 export class RoadManager {
   private readonly scene: Scene;
-  private readonly asphaltMat: PBRMaterial;
+  private readonly highwayMat: PBRMaterial;
+  private readonly localRoadMat: PBRMaterial;
+  private readonly junctionMat: PBRMaterial;
   private readonly shoulderMat: PBRMaterial;
   private readonly unpavedMat: PBRMaterial;
   private readonly railMat: PBRMaterial;
-  private readonly concretePierMat: PBRMaterial;
+  private readonly concreteMat: PBRMaterial;
 
   constructor(scene: Scene) {
     this.scene = scene;
 
-    const asphaltTex = this.createAsphaltTexture();
-    this.asphaltMat = new PBRMaterial('roadAsphaltMat', scene);
-    this.asphaltMat.albedoTexture = asphaltTex;
-    this.asphaltMat.roughness = 0.88;
-    this.asphaltMat.metallic = 0.04;
-    this.asphaltMat.backFaceCulling = false;
-    this.asphaltMat.zOffset = -3;
+    this.highwayMat = new PBRMaterial('roadHighwayMat', scene);
+    this.highwayMat.albedoTexture = this.createAsphaltTexture('hwyAsphaltTex', true);
+    this.highwayMat.roughness = 0.86;
+    this.highwayMat.metallic = 0.04;
+    this.highwayMat.backFaceCulling = false;
+    this.highwayMat.zOffset = -6;
+
+    this.localRoadMat = new PBRMaterial('roadLocalMat', scene);
+    this.localRoadMat.albedoTexture = this.createAsphaltTexture('locAsphaltTex', false);
+    this.localRoadMat.roughness = 0.89;
+    this.localRoadMat.metallic = 0.03;
+    this.localRoadMat.backFaceCulling = false;
+    this.localRoadMat.zOffset = -4;
+
+    // Solid dark asphalt sharing exact localRoadMat albedo/roughness, tucked beneath road ribbons
+    this.junctionMat = new PBRMaterial('roadJunctionMat', scene);
+    this.junctionMat.albedoTexture = this.localRoadMat.albedoTexture;
+    this.junctionMat.roughness = 0.89;
+    this.junctionMat.metallic = 0.03;
+    this.junctionMat.backFaceCulling = false;
+    this.junctionMat.zOffset = -3.5;
 
     this.shoulderMat = new PBRMaterial('roadShoulderMat', scene);
-    this.shoulderMat.albedoColor = new Color3(0.55, 0.51, 0.45);
+    this.shoulderMat.albedoColor = new Color3(0.49, 0.45, 0.39);
     this.shoulderMat.roughness = 0.96;
     this.shoulderMat.metallic = 0.0;
     this.shoulderMat.backFaceCulling = false;
     this.shoulderMat.zOffset = -1;
 
     this.unpavedMat = new PBRMaterial('roadUnpavedMat', scene);
-    this.unpavedMat.albedoColor = new Color3(0.49, 0.42, 0.33);
+    this.unpavedMat.albedoColor = new Color3(0.46, 0.39, 0.31);
     this.unpavedMat.roughness = 0.98;
     this.unpavedMat.metallic = 0.0;
     this.unpavedMat.backFaceCulling = false;
     this.unpavedMat.zOffset = -2;
 
     this.railMat = new PBRMaterial('railBallastMat', scene);
-    this.railMat.albedoColor = new Color3(0.38, 0.36, 0.34);
-    this.railMat.roughness = 0.92;
+    this.railMat.albedoColor = new Color3(0.36, 0.34, 0.32);
+    this.railMat.roughness = 0.93;
     this.railMat.metallic = 0.12;
     this.railMat.backFaceCulling = false;
-    this.railMat.zOffset = -4;
+    this.railMat.zOffset = -7;
 
-    this.concretePierMat = new PBRMaterial('bridgePierMat', scene);
-    this.concretePierMat.albedoColor = new Color3(0.68, 0.67, 0.64);
-    this.concretePierMat.roughness = 0.88;
-    this.concretePierMat.metallic = 0.05;
+    this.concreteMat = new PBRMaterial('bridgeConcreteMat', scene);
+    this.concreteMat.albedoColor = new Color3(0.73, 0.72, 0.69);
+    this.concreteMat.roughness = 0.85;
+    this.concreteMat.metallic = 0.0;
+    this.concreteMat.backFaceCulling = false;
+    this.concreteMat.twoSidedLighting = true;
   }
 
   buildChunkRoads(
@@ -75,195 +103,217 @@ export class RoadManager {
     roads: RoadSegment[],
     rails: RailSegment[],
     terrain: TerrainManager
-  ): { meshes: Mesh[]; isNearRoad: (x: number, z: number, pad?: number) => boolean; getSurfaceHeight: (x: number, z: number) => number | null } {
+  ): {
+    meshes: Mesh[];
+    shadowMeshes: Mesh[];
+    isNearRoad: (x: number, z: number, pad?: number, majorOnly?: boolean) => boolean;
+    getSurfaceHeight: (x: number, z: number) => number | null;
+  } {
     const meshes: Mesh[] = [];
+    const shadowMeshes: Mesh[] = [];
 
-    const pavedPos: number[] = [];
-    const pavedIdx: number[] = [];
-    const pavedUv: number[] = [];
+    const hwyBuf = mkBuf();
+    const localBuf = mkBuf();
+    const juncBuf = mkBuf();
+    const shoulderBuf = mkBuf();
+    const unpavedBuf = mkBuf();
+    const railBuf = mkBuf();
+    const concreteBuf = mkBuf();
 
-    const shoulderPos: number[] = [];
-    const shoulderIdx: number[] = [];
-    const shoulderUv: number[] = [];
+    const roadSegsForQuery: Array<{
+      a: Vec2;
+      b: Vec2;
+      halfW: number;
+      liftA: number;
+      liftB: number;
+      isMajor: boolean;
+    }> = [];
+    const nodeMap = new Map<
+      string,
+      {
+        x: number;
+        z: number;
+        roads: Set<number>;
+        isEndpoint: boolean;
+        maxHalfW: number;
+        maxLift: number;
+        isPaved: boolean;
+        isBridge: boolean;
+      }
+    >();
 
-    const unpavedPos: number[] = [];
-    const unpavedIdx: number[] = [];
-    const unpavedUv: number[] = [];
+    const [cxStr, czStr] = chunkKey.split('_');
+    const chunkMinX = Number(cxStr) * 512;
+    const chunkMaxX = chunkMinX + 512;
+    const chunkMinZ = Number(czStr) * 512;
+    const chunkMaxZ = chunkMinZ + 512;
+    const isNearChunkBorder = (pt: Vec2): boolean =>
+      !Number.isFinite(chunkMinX) ||
+      pt[0] - chunkMinX <= 3.8 ||
+      chunkMaxX - pt[0] <= 3.8 ||
+      pt[1] - chunkMinZ <= 3.8 ||
+      chunkMaxZ - pt[1] <= 3.8;
 
-    const railPos: number[] = [];
-    const railIdx: number[] = [];
-    const railUv: number[] = [];
-    const bridgeParts: Mesh[] = [];
+    // Collect endpoints of all elevated vehicle bridges to detect free ramp ends cleanly
+    const bridgeEndpoints: Array<{ idx: number; pt: Vec2 }> = [];
+    roads.forEach((r, idx) => {
+      if (r.br && r.w >= 4.0 && r.p.length >= 2) {
+        bridgeEndpoints.push({ idx, pt: r.p[0] });
+        bridgeEndpoints.push({ idx, pt: r.p[r.p.length - 1] });
+      }
+    });
+    const isBridgeEndConnected = (selfIdx: number, pt: Vec2): boolean => {
+      if (isNearChunkBorder(pt)) return true;
+      for (const ep of bridgeEndpoints) {
+        if (ep.idx === selfIdx) continue;
+        if ((ep.pt[0] - pt[0]) ** 2 + (ep.pt[1] - pt[1]) ** 2 <= 9.0) return true;
+      }
+      return false;
+    };
 
-    const roadSegsForQuery: Array<{ a: Vec2; b: Vec2; halfW: number; bridgeY: number | null }> = [];
-    const nodeMap = new Map<string, { x: number; z: number; deg: number; maxHalfW: number; maxLift: number; isPaved: boolean }>();
-
-    const touchNode = (pt: Vec2, halfW: number, lift: number, isPaved: boolean) => {
+    const touchNode = (
+      roadId: number,
+      pt: Vec2,
+      halfW: number,
+      lift: number,
+      isPaved: boolean,
+      isBridge: boolean,
+      isEndpoint: boolean
+    ) => {
       const k = `${Math.round(pt[0] * 2)}_${Math.round(pt[1] * 2)}`;
       const cur = nodeMap.get(k);
       if (!cur) {
-        nodeMap.set(k, { x: pt[0], z: pt[1], deg: 1, maxHalfW: halfW, maxLift: lift, isPaved });
+        nodeMap.set(k, {
+          x: pt[0],
+          z: pt[1],
+          roads: new Set([roadId]),
+          isEndpoint,
+          maxHalfW: halfW,
+          maxLift: lift,
+          isPaved,
+          isBridge,
+        });
       } else {
-        cur.deg++;
+        cur.roads.add(roadId);
+        cur.isEndpoint = cur.isEndpoint || isEndpoint;
         cur.maxHalfW = Math.max(cur.maxHalfW, halfW);
         cur.maxLift = Math.max(cur.maxLift, lift);
         cur.isPaved = cur.isPaved || isPaved;
+        cur.isBridge = cur.isBridge || isBridge;
       }
     };
 
-    for (const r of roads) {
+    for (let rIdx = 0; rIdx < roads.length; rIdx++) {
+      const r = roads[rIdx];
       if (r.p.length < 2) continue;
+      const isMajor =
+        r.c === 'national_highway' ||
+        r.c === 'national_highway_link' ||
+        r.c === 'regional_highway' ||
+        r.c === 'zila_road';
       const isUnpaved =
         r.sf === 'unpaved' || r.sf === 'dirt' || r.sf === 'earth' || r.sf === 'ground' || r.c === 'village_track' || r.c === 'path';
-      const baseLift =
-        r.c === 'national_highway' || r.c === 'national_highway_link'
-          ? 0.32
-          : r.c === 'regional_highway' || r.c === 'zila_road'
-          ? 0.27
-          : r.c === 'upazila_road'
-          ? 0.22
-          : 0.18;
+      // Unpaved tracks sit below paved asphalt so dirt paths never visually slice across highways
+      const baseLift = isUnpaved ? 0.08 : isMajor ? 0.16 : 0.12;
       const bridgeLift = r.br ? 0.65 + Math.max(1, r.ly) * 4.5 : 0;
-      const yLift = baseLift + bridgeLift;
-      const halfW = Math.max(1.2, r.w * 0.5);
+      const fullLift = baseLift + bridgeLift;
+      const halfW = Math.max(1.25, r.w * 0.5);
 
-      const sampled = this.subdivideLine(r.p, 14);
-      this.appendRibbon(
-        sampled,
-        halfW,
-        yLift,
-        terrain,
-        isUnpaved ? unpavedPos : pavedPos,
-        isUnpaved ? unpavedIdx : pavedIdx,
-        isUnpaved ? unpavedUv : pavedUv
-      );
-
-      // Add concrete piers + side parapet guardrails along verified OSM bridges/flyovers
-      // (e.g., Mohipal 6-Lane Flyover osm:way/1110572038, Muhuri Bridge, Lemua Bridge)
-      if (r.br && bridgeLift >= 2.0) {
-        let accum = 0;
-        for (let i = 0; i < sampled.length - 1; i++) {
-          const [x0, z0] = sampled[i];
-          const [x1, z1] = sampled[i + 1];
-          const segLen = Math.hypot(x1 - x0, z1 - z0);
-          if (segLen < 0.5) continue;
-          const dx = (x1 - x0) / segLen;
-          const dz = (z1 - z0) / segLen;
-          const nx = -dz;
-          const nz = dx;
-          const deckY0 = terrain.sampleHeight(x0, z0) + yLift;
-          const deckY1 = terrain.sampleHeight(x1, z1) + yLift;
-          const midY = (deckY0 + deckY1) * 0.5;
-          const yaw = Math.atan2(dx, dz);
-
-          // Left & right parapet guardrails
-          for (const side of [-1, 1]) {
-            const rail = CreateBox(
-              `br_rail_${chunkKey}_${i}_${side}`,
-              { width: 0.45, height: 1.05, depth: segLen + 0.2 },
-              this.scene
-            );
-            rail.position.set(
-              (x0 + x1) * 0.5 + nx * side * (halfW + 0.15),
-              midY + 0.45,
-              (z0 + z1) * 0.5 + nz * side * (halfW + 0.15)
-            );
-            rail.rotation.y = yaw;
-            rail.material = this.concretePierMat;
-            rail.bakeCurrentTransformIntoVertices();
-            bridgeParts.push(rail);
-          }
-
-          // Cylindrical support piers every ~28 m
-          accum += segLen;
-          if (accum >= 28 || i === 0) {
-            accum = 0;
-            const groundY = terrain.sampleHeight(x0, z0);
-            const h = Math.max(1.5, deckY0 - groundY + 1.0);
-            const pier = CreateCylinder(
-              `br_pier_${chunkKey}_${i}`,
-              { height: h, diameter: Math.min(2.2, halfW * 0.35), tessellation: 8 },
-              this.scene
-            );
-            pier.position.set(x0, groundY + h * 0.5 - 1.0, z0);
-            pier.material = this.concretePierMat;
-            pier.bakeCurrentTransformIntoVertices();
-            bridgeParts.push(pier);
-          }
-        }
+      const sampled = this.subdivideLine(r.p, 5.5);
+      const cumDist: number[] = [0];
+      for (let i = 1; i < sampled.length; i++) {
+        cumDist.push(cumDist[i - 1] + Math.hypot(sampled[i][0] - sampled[i - 1][0], sampled[i][1] - sampled[i - 1][1]));
       }
+      const totalLen = cumDist[cumDist.length - 1] || 1;
 
-      // Add subtle gravel/concrete shoulder strictly underneath ALL paved road surfaces
-      if (!isUnpaved && r.w >= 4.5) {
-        this.appendRibbon(
-          sampled,
-          halfW + 0.9,
-          0.11 + bridgeLift,
-          terrain,
-          shoulderPos,
-          shoulderIdx,
-          shoulderUv
-        );
+      const isVehBridge = Boolean(r.br) && bridgeLift >= 2.0 && r.w >= 4.0;
+      const freeStart = isVehBridge && !isBridgeEndConnected(rIdx, r.p[0]);
+      const freeEnd = isVehBridge && !isBridgeEndConnected(rIdx, r.p[r.p.length - 1]);
+      const rampLen = freeStart && freeEnd ? Math.min(72, totalLen * 0.45) : Math.min(75, totalLen);
+
+      const smoothstep = (t: number) => {
+        const c = Math.max(0, Math.min(1, t));
+        return c * c * (3 - 2 * c);
+      };
+      const liftAtDist = (d: number): number => {
+        if (!isVehBridge) return fullLift;
+        let factor = 1.0;
+        if (freeStart) factor = Math.min(factor, smoothstep(d / Math.max(1, rampLen)));
+        if (freeEnd) factor = Math.min(factor, smoothstep((totalLen - d) / Math.max(1, rampLen)));
+        return baseLift + bridgeLift * factor;
+      };
+
+      const lifts = cumDist.map(liftAtDist);
+      const targetBuf = isUnpaved ? unpavedBuf : isMajor ? hwyBuf : localBuf;
+      this.appendRoadRibbon(sampled, halfW, lifts, terrain, targetBuf, Boolean(r.br));
+
+      if (r.br && bridgeLift >= 2.0) {
+        // Continuous sloped concrete box-girder soffit + sloped parapet walls + centered piers w/ footings
+        this.appendContinuousBridgeStructure(sampled, halfW, lifts, baseLift, terrain, concreteBuf);
+      } else if (!isUnpaved && r.w >= 4.0) {
+        // Sloped earthen apron hugging the grass smoothly instead of a steep vertical slab
+        this.appendSlopedShoulderApron(sampled, halfW, baseLift - 0.03, terrain, shoulderBuf);
       }
 
       for (let i = 0; i < r.p.length; i++) {
-        if (i === 0 || i === r.p.length - 1 || r.p.length > 2) {
-          touchNode(r.p[i], halfW, yLift, !isUnpaved);
-        }
+        touchNode(rIdx, r.p[i], halfW, fullLift, !isUnpaved, Boolean(r.br), i === 0 || i === r.p.length - 1);
       }
 
+      // Compute original polyline cumulative distances for accurate ramp surface height queries
+      let origDist = 0;
       for (let i = 0; i < r.p.length - 1; i++) {
+        const segLen = Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][1] - r.p[i][1]);
         roadSegsForQuery.push({
           a: r.p[i],
           b: r.p[i + 1],
           halfW,
-          bridgeY: r.br ? yLift : null,
+          liftA: liftAtDist(origDist),
+          liftB: liftAtDist(origDist + segLen),
+          isMajor,
         });
+        origDist += segLen;
       }
     }
 
-    // Smooth rounded junction discs at multi-road vertices (degree >= 3)
+    // Solid dark asphalt rounded junction pads at multi-road intersections (tighter radius avoids protruding wedges)
     for (const node of nodeMap.values()) {
-      if (node.deg < 3) continue;
-      this.appendJunctionDisc(
-        node.x,
-        node.z,
-        node.maxHalfW * 1.05,
-        node.maxLift - 0.008,
-        terrain,
-        node.isPaved ? pavedPos : unpavedPos,
-        node.isPaved ? pavedIdx : unpavedIdx,
-        node.isPaved ? pavedUv : unpavedUv
-      );
+      if (node.isBridge) continue;
+      if (node.roads.size >= 3) {
+        this.appendJunctionDisc(
+          node.x,
+          node.z,
+          node.maxHalfW * 0.94,
+          node.maxLift - 0.015,
+          terrain,
+          node.isPaved ? juncBuf : unpavedBuf
+        );
+      } else if (node.roads.size === 1 && node.isEndpoint && node.isPaved && !isNearChunkBorder([node.x, node.z])) {
+        this.appendJunctionDisc(node.x, node.z, node.maxHalfW * 0.96, node.maxLift - 0.015, terrain, juncBuf);
+      }
     }
 
     for (const rl of rails) {
       if (rl.p.length < 2) continue;
-      const sampled = this.subdivideLine(rl.p, 14);
-      this.appendRibbon(sampled, 2.2, rl.br ? 1.8 : 0.22, terrain, railPos, railIdx, railUv);
+      const sampled = this.subdivideLine(rl.p, 6.0);
+      const railLift = rl.br ? 1.8 : 0.16;
+      this.appendRoadRibbon(sampled, 2.2, sampled.map(() => railLift), terrain, railBuf, Boolean(rl.br));
     }
 
-    if (shoulderIdx.length > 0) meshes.push(this.finalizeMesh(`road_sh_${chunkKey}`, shoulderPos, shoulderIdx, shoulderUv, this.shoulderMat));
-    if (unpavedIdx.length > 0) meshes.push(this.finalizeMesh(`road_up_${chunkKey}`, unpavedPos, unpavedIdx, unpavedUv, this.unpavedMat));
-    if (pavedIdx.length > 0) meshes.push(this.finalizeMesh(`road_pv_${chunkKey}`, pavedPos, pavedIdx, pavedUv, this.asphaltMat));
-    if (railIdx.length > 0) meshes.push(this.finalizeMesh(`rail_${chunkKey}`, railPos, railIdx, railUv, this.railMat));
-    if (bridgeParts.length > 0) {
-      const mergedBr =
-        bridgeParts.length === 1
-          ? bridgeParts[0]
-          : Mesh.MergeMeshes(bridgeParts, true, true, undefined, false, false);
-      if (mergedBr) {
-        mergedBr.name = `bridge_struct_${chunkKey}`;
-        mergedBr.material = this.concretePierMat;
-        mergedBr.receiveShadows = true;
-        mergedBr.isPickable = false;
-        mergedBr.freezeWorldMatrix();
-        meshes.push(mergedBr);
-      }
+    if (shoulderBuf.idx.length > 0) meshes.push(this.finalizeMesh(`road_sh_${chunkKey}`, shoulderBuf, this.shoulderMat));
+    if (unpavedBuf.idx.length > 0) meshes.push(this.finalizeMesh(`road_up_${chunkKey}`, unpavedBuf, this.unpavedMat));
+    if (localBuf.idx.length > 0) meshes.push(this.finalizeMesh(`road_loc_${chunkKey}`, localBuf, this.localRoadMat));
+    if (juncBuf.idx.length > 0) meshes.push(this.finalizeMesh(`road_jnc_${chunkKey}`, juncBuf, this.junctionMat));
+    if (hwyBuf.idx.length > 0) meshes.push(this.finalizeMesh(`road_hwy_${chunkKey}`, hwyBuf, this.highwayMat));
+    if (railBuf.idx.length > 0) meshes.push(this.finalizeMesh(`rail_${chunkKey}`, railBuf, this.railMat));
+    if (concreteBuf.idx.length > 0) {
+      const bm = this.finalizeMesh(`bridge_struct_${chunkKey}`, concreteBuf, this.concreteMat);
+      meshes.push(bm);
+      shadowMeshes.push(bm);
     }
 
-    const isNearRoad = (x: number, z: number, pad = 2.0): boolean => {
+    const isNearRoad = (x: number, z: number, pad = 2.0, majorOnly = false): boolean => {
       for (const s of roadSegsForQuery) {
+        if (majorOnly && !s.isMajor) continue;
         const thresh = s.halfW + pad;
         if (distPointToSegSq(x, z, s.a[0], s.a[1], s.b[0], s.b[1]) <= thresh * thresh) return true;
       }
@@ -273,23 +323,32 @@ export class RoadManager {
     const getSurfaceHeight = (x: number, z: number): number | null => {
       let best: number | null = null;
       for (const s of roadSegsForQuery) {
-        if (distPointToSegSq(x, z, s.a[0], s.a[1], s.b[0], s.b[1]) <= (s.halfW + 0.4) ** 2) {
-          const h = terrain.sampleHeight(x, z) + (s.bridgeY ?? 0.14);
+        const dx = s.b[0] - s.a[0];
+        const dz = s.b[1] - s.a[1];
+        const lenSq = dx * dx + dz * dz;
+        const t = lenSq < 1e-6 ? 0 : Math.max(0, Math.min(1, ((x - s.a[0]) * dx + (z - s.a[1]) * dz) / lenSq));
+        const cx = s.a[0] + t * dx;
+        const cz = s.a[1] + t * dz;
+        if ((x - cx) ** 2 + (z - cz) ** 2 <= (s.halfW + 0.4) ** 2) {
+          const h = terrain.sampleHeight(x, z) + s.liftA + (s.liftB - s.liftA) * t;
           if (best === null || h > best) best = h;
         }
       }
       return best;
     };
 
-    return { meshes, isNearRoad, getSurfaceHeight };
+    return { meshes, shadowMeshes, isNearRoad, getSurfaceHeight };
   }
 
   dispose(): void {
-    this.asphaltMat.dispose(true, true);
+    this.junctionMat.albedoTexture = null; // shared with localRoadMat
+    this.junctionMat.dispose();
+    this.highwayMat.dispose(true, true);
+    this.localRoadMat.dispose(true, true);
     this.shoulderMat.dispose();
     this.unpavedMat.dispose();
     this.railMat.dispose();
-    this.concretePierMat.dispose();
+    this.concreteMat.dispose();
   }
 
   private subdivideLine(pts: Vec2[], maxStepM: number): Vec2[] {
@@ -298,6 +357,7 @@ export class RoadManager {
       const [x0, z0] = pts[i];
       const [x1, z1] = pts[i + 1];
       const len = Math.hypot(x1 - x0, z1 - z0);
+      if (len < 0.05) continue;
       const steps = Math.max(1, Math.ceil(len / maxStepM));
       for (let s = 0; s < steps; s++) {
         const t = s / steps;
@@ -308,89 +368,304 @@ export class RoadManager {
     return out;
   }
 
-  private appendRibbon(
-    pts: Vec2[],
-    halfW: number,
-    yLift: number,
-    terrain: TerrainManager,
-    positions: number[],
-    indices: number[],
-    uvs: number[]
-  ): void {
-    const base = positions.length / 3;
-    let accum = 0;
-
+  private getMiterNormals(pts: Vec2[]): Array<[number, number]> {
+    const out: Array<[number, number]> = [];
     for (let i = 0; i < pts.length; i++) {
-      const [cx, cz] = pts[i];
       const prev = pts[Math.max(0, i - 1)];
       const next = pts[Math.min(pts.length - 1, i + 1)];
-      if (i > 0) accum += Math.hypot(cx - prev[0], cz - prev[1]);
       let tx = next[0] - prev[0];
       let tz = next[1] - prev[1];
       const tLen = Math.hypot(tx, tz) || 1;
       tx /= tLen;
       tz /= tLen;
-      // Perpendicular normal in XZ
-      const nx = -tz;
-      const nz = tx;
+      out.push([-tz, tx]);
+    }
+    return out;
+  }
 
+  private appendRoadRibbon(
+    pts: Vec2[],
+    halfW: number,
+    yLifts: number[],
+    terrain: TerrainManager,
+    buf: GeomBuf,
+    isBridge: boolean
+  ): void {
+    const norms = this.getMiterNormals(pts);
+    const base = buf.pos.length / 3;
+    let accum = 0;
+
+    for (let i = 0; i < pts.length; i++) {
+      const [cx, cz] = pts[i];
+      if (i > 0) accum += Math.hypot(cx - pts[i - 1][0], cz - pts[i - 1][1]);
+      const [nx, nz] = norms[i];
       const lx = cx - nx * halfW;
       const lz = cz - nz * halfW;
       const rx = cx + nx * halfW;
       const rz = cz + nz * halfW;
-      const cy = terrain.sampleHeight(cx, cz) + yLift;
-      const ly = Math.max(cy, terrain.sampleHeight(lx, lz) + yLift * 0.75);
-      const ry = Math.max(cy, terrain.sampleHeight(rx, rz) + yLift * 0.75);
 
-      positions.push(lx, ly, lz, rx, ry, rz);
-      uvs.push(0, accum / 10, 1, accum / 10);
+      const yLift = yLifts[i];
+      const cy = terrain.sampleHeight(cx, cz) + yLift;
+      const ly = isBridge ? cy : Math.max(cy - 0.04, terrain.sampleHeight(lx, lz) + yLift);
+      const ry = isBridge ? cy : Math.max(cy - 0.04, terrain.sampleHeight(rx, rz) + yLift);
+
+      buf.pos.push(lx, ly, lz, rx, ry, rz);
+      buf.uv.push(0, accum / 10, 1, accum / 10);
 
       if (i < pts.length - 1) {
         const v0 = base + i * 2;
-        const v1 = v0 + 1;
-        const v2 = v0 + 2;
-        const v3 = v0 + 3;
-        indices.push(v0, v1, v2, v1, v3, v2);
+        buf.idx.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
       }
     }
   }
 
-  private appendJunctionDisc(
+  private appendSlopedShoulderApron(
+    pts: Vec2[],
+    halfW: number,
+    topLift: number,
+    terrain: TerrainManager,
+    buf: GeomBuf
+  ): void {
+    const norms = this.getMiterNormals(pts);
+    const outerW = halfW + 1.35;
+
+    for (const side of [-1, 1]) {
+      const base = buf.pos.length / 3;
+      for (let i = 0; i < pts.length; i++) {
+        const [cx, cz] = pts[i];
+        const [nx, nz] = norms[i];
+        const ix = cx + nx * side * (halfW - 0.1);
+        const iz = cz + nz * side * (halfW - 0.1);
+        const ox = cx + nx * side * outerW;
+        const oz = cz + nz * side * outerW;
+        const iy = Math.max(terrain.sampleHeight(cx, cz), terrain.sampleHeight(ix, iz)) + topLift;
+        // Sink outer apron edge slightly below terrain so it blends with zero hovering seam
+        const oy = terrain.sampleHeight(ox, oz) - 0.22;
+        buf.pos.push(ix, iy, iz, ox, oy, oz);
+        buf.uv.push(0, i * 0.25, 1, i * 0.25);
+        if (i < pts.length - 1) {
+          const v0 = base + i * 2;
+          buf.idx.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
+        }
+      }
+    }
+  }
+
+  private appendBridgeQuad(
+    buf: GeomBuf,
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    x3: number,
+    y3: number,
+    z3: number,
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number
+  ): void {
+    const base = buf.pos.length / 3;
+    buf.pos.push(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
+    buf.uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+    buf.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  private appendContinuousBridgeStructure(
+    pts: Vec2[],
+    halfW: number,
+    yLifts: number[],
+    baseLift: number,
+    terrain: TerrainManager,
+    buf: GeomBuf
+  ): void {
+    const norms = this.getMiterNormals(pts);
+    const maxDeckThick = 1.05;
+    const maxParapetH = 1.0;
+    const parapetW = 0.42;
+
+    // 1. Solid continuous box-girder underside & left/right fascia sides with unshared flat quads
+    // Slight 0.03 m fascia drop overlap eliminates thin horizontal silhouette cracks on underside edge
+    const extW = halfW + parapetW;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i];
+      const [x1, z1] = pts[i + 1];
+      const [nx0, nz0] = norms[i];
+      const [nx1, nz1] = norms[i + 1];
+      const elev0 = Math.max(0, yLifts[i] - baseLift);
+      const elev1 = Math.max(0, yLifts[i + 1] - baseLift);
+      const thick0 = Math.min(maxDeckThick, 0.14 + elev0 * 0.65);
+      const thick1 = Math.min(maxDeckThick, 0.14 + elev1 * 0.65);
+      const dy0 = terrain.sampleHeight(x0, z0) + yLifts[i];
+      const dy1 = terrain.sampleHeight(x1, z1) + yLifts[i + 1];
+      const by0 = dy0 - thick0;
+      const by1 = dy1 - thick1;
+
+      const l0x = x0 - nx0 * extW;
+      const l0z = z0 - nz0 * extW;
+      const r0x = x0 + nx0 * extW;
+      const r0z = z0 + nz0 * extW;
+      const l1x = x1 - nx1 * extW;
+      const l1z = z1 - nz1 * extW;
+      const r1x = x1 + nx1 * extW;
+      const r1z = z1 + nz1 * extW;
+
+      // Left fascia (overlapped 0.03 m downward to seal soffit edge seam)
+      this.appendBridgeQuad(buf, l0x, dy0, l0z, l0x, by0 - 0.03, l0z, l1x, by1 - 0.03, l1z, l1x, dy1, l1z, 0, i, 1, i + 1);
+      // Underside soffit (flat downward quad tucked slightly inside fascia bottom edge)
+      this.appendBridgeQuad(buf, l0x, by0, l0z, r0x, by0, r0z, r1x, by1, r1z, l1x, by1, l1z, 0, i, 1, i + 1);
+      // Right fascia
+      this.appendBridgeQuad(buf, r0x, by0 - 0.03, r0z, r0x, dy0, r0z, r1x, dy1, r1z, r1x, by1 - 0.03, r1z, 0, i, 1, i + 1);
+    }
+
+    // 2. Continuous sloped parapet guardrails on left & right (ZERO stair-stepping, tapers smoothly on ramps!)
+    for (const side of [-1, 1]) {
+      const inOff = halfW * side;
+      const outOff = (halfW + parapetW) * side;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, z0] = pts[i];
+        const [x1, z1] = pts[i + 1];
+        const [nx0, nz0] = norms[i];
+        const [nx1, nz1] = norms[i + 1];
+        const elev0 = Math.max(0, yLifts[i] - baseLift);
+        const elev1 = Math.max(0, yLifts[i + 1] - baseLift);
+        const ph0 = Math.min(maxParapetH, 0.22 + elev0 * 0.45);
+        const ph1 = Math.min(maxParapetH, 0.22 + elev1 * 0.45);
+        const y0b = terrain.sampleHeight(x0, z0) + yLifts[i] - 0.05;
+        const y0t = y0b + ph0;
+        const y1b = terrain.sampleHeight(x1, z1) + yLifts[i + 1] - 0.05;
+        const y1t = y1b + ph1;
+
+        const ix0 = x0 + nx0 * inOff;
+        const iz0 = z0 + nz0 * inOff;
+        const ox0 = x0 + nx0 * outOff;
+        const oz0 = z0 + nz0 * outOff;
+        const ix1 = x1 + nx1 * inOff;
+        const iz1 = z1 + nz1 * inOff;
+        const ox1 = x1 + nx1 * outOff;
+        const oz1 = z1 + nz1 * outOff;
+
+        // Inner face, top cap, outer face
+        this.appendBridgeQuad(buf, ix0, y0b, iz0, ix0, y0t, iz0, ix1, y1t, iz1, ix1, y1b, iz1, 0, i, 1, i + 1);
+        this.appendBridgeQuad(buf, ix0, y0t, iz0, ox0, y0t, oz0, ox1, y1t, oz1, ix1, y1t, iz1, 0, i, 1, i + 1);
+        this.appendBridgeQuad(buf, ox0, y0t, oz0, ox0, y0b, oz0, ox1, y1b, oz1, ox1, y1t, oz1, 0, i, 1, i + 1);
+      }
+    }
+
+    // 3. Centered concrete cylindrical piers + square footing plinths + tucked cap beams
+    let accum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) accum += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (i !== 0 && i !== pts.length - 1 && accum < 28) continue;
+      accum = 0;
+
+      const [cx, cz] = pts[i];
+      const [nx, nz] = norms[i];
+      const elev = Math.max(0, yLifts[i] - baseLift);
+      const deckThick = Math.min(maxDeckThick, 0.14 + elev * 0.65);
+      const groundY = terrain.sampleHeight(cx, cz);
+      const deckBotY = groundY + yLifts[i] - deckThick;
+      if (deckBotY - groundY < 1.35) continue;
+
+      const r = Math.min(0.85, halfW * 0.2);
+      this.appendCylinder(cx, cz, groundY - 0.3, deckBotY + 0.05, r, 10, buf);
+      // Footing plinth anchored solidly in grass
+      this.appendBoxAlongNormal(cx, cz, nx, nz, r * 1.65, r * 1.65, groundY - 0.4, groundY + 0.45, buf);
+      // Cap beam tucked strictly inside deck width (never pokes outside fascia)
+      this.appendBoxAlongNormal(cx, cz, nx, nz, Math.max(r * 1.3, halfW * 0.8), r * 1.15, deckBotY - 0.55, deckBotY + 0.06, buf);
+    }
+  }
+
+  private appendCylinder(cx: number, cz: number, y0: number, y1: number, r: number, segs: number, buf: GeomBuf): void {
+    const base = buf.pos.length / 3;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const px = cx + Math.cos(a) * r;
+      const pz = cz + Math.sin(a) * r;
+      buf.pos.push(px, y0, pz, px, y1, pz);
+      buf.uv.push(i / segs, 0, i / segs, 1);
+      if (i < segs) {
+        const v = base + i * 2;
+        buf.idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      }
+    }
+  }
+
+  private appendBoxAlongNormal(
     cx: number,
     cz: number,
-    radius: number,
-    yLift: number,
-    terrain: TerrainManager,
-    positions: number[],
-    indices: number[],
-    uvs: number[]
+    nx: number,
+    nz: number,
+    halfN: number,
+    halfT: number,
+    y0: number,
+    y1: number,
+    buf: GeomBuf
   ): void {
+    const tx = nz;
+    const tz = -nx;
+    const corners: Array<[number, number]> = [
+      [cx - nx * halfN - tx * halfT, cz - nz * halfN - tz * halfT],
+      [cx + nx * halfN - tx * halfT, cz + nz * halfN - tz * halfT],
+      [cx + nx * halfN + tx * halfT, cz + nz * halfN + tz * halfT],
+      [cx - nx * halfN + tx * halfT, cz - nz * halfN + tz * halfT],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const [ax, az] = corners[i];
+      const [bx, bz] = corners[(i + 1) % 4];
+      this.appendBridgeQuad(buf, ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az, 0, 0, 1, 1);
+    }
+    // Top & bottom caps as unshared flat faces
+    this.appendBridgeQuad(
+      buf,
+      corners[0][0], y1, corners[0][1],
+      corners[1][0], y1, corners[1][1],
+      corners[2][0], y1, corners[2][1],
+      corners[3][0], y1, corners[3][1],
+      0, 0, 1, 1
+    );
+    this.appendBridgeQuad(
+      buf,
+      corners[0][0], y0, corners[0][1],
+      corners[3][0], y0, corners[3][1],
+      corners[2][0], y0, corners[2][1],
+      corners[1][0], y0, corners[1][1],
+      0, 0, 1, 1
+    );
+  }
+
+  private appendJunctionDisc(cx: number, cz: number, radius: number, yLift: number, terrain: TerrainManager, buf: GeomBuf): void {
     const segs = 12;
-    const base = positions.length / 3;
+    const base = buf.pos.length / 3;
     const cy = terrain.sampleHeight(cx, cz) + yLift;
-    positions.push(cx, cy, cz);
-    uvs.push(0.15, 0.5);
+    buf.pos.push(cx, cy, cz);
+    buf.uv.push(0.5, 0.5);
     for (let i = 0; i <= segs; i++) {
       const a = (i / segs) * Math.PI * 2;
       const px = cx + Math.cos(a) * radius;
       const pz = cz + Math.sin(a) * radius;
-      positions.push(px, Math.max(cy, terrain.sampleHeight(px, pz) + yLift * 0.9), pz);
-      uvs.push(0.15, 0.5);
+      buf.pos.push(px, Math.max(cy - 0.02, terrain.sampleHeight(px, pz) + yLift), pz);
+      buf.uv.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
     }
     for (let i = 1; i <= segs; i++) {
-      indices.push(base, base + i, base + i + 1);
+      buf.idx.push(base, base + i, base + i + 1);
     }
   }
 
-  private finalizeMesh(name: string, positions: number[], indices: number[], uvs: number[], mat: PBRMaterial): Mesh {
-    const normals = new Float32Array(positions.length);
-    VertexData.ComputeNormals(positions, indices, normals);
+  private finalizeMesh(name: string, buf: GeomBuf, mat: PBRMaterial): Mesh {
+    const normals = new Float32Array(buf.pos.length);
+    VertexData.ComputeNormals(buf.pos, buf.idx, normals);
     const mesh = new Mesh(name, this.scene);
     const vd = new VertexData();
-    vd.positions = positions;
-    vd.indices = indices;
+    vd.positions = new Float32Array(buf.pos);
+    vd.indices = buf.idx.length > 65535 ? new Uint32Array(buf.idx) : buf.idx;
     vd.normals = normals;
-    vd.uvs = uvs;
+    vd.uvs = new Float32Array(buf.uv);
     vd.applyToMesh(mesh, false);
     mesh.material = mat;
     mesh.receiveShadows = true;
@@ -399,34 +674,31 @@ export class RoadManager {
     return mesh;
   }
 
-  private createAsphaltTexture(): DynamicTexture {
+  private createAsphaltTexture(name: string, dashedCenter: boolean): DynamicTexture {
     const size = 256;
-    const dt = new DynamicTexture('asphaltTex', { width: size, height: size }, this.scene, false);
+    const dt = new DynamicTexture(name, { width: size, height: size }, this.scene, false);
     const ctx = dt.getContext();
-    ctx.fillStyle = '#2d3136';
+    ctx.fillStyle = '#2c3035';
     ctx.fillRect(0, 0, size, size);
-    // Aggregate grain
-    let seed = 4242;
+    let seed = dashedCenter ? 4242 : 3131;
     const rand = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    for (let i = 0; i < 4200; i++) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const c = Math.floor(38 + rand() * 34);
+    for (let i = 0; i < 3800; i++) {
+      const c = Math.floor(38 + rand() * 28);
       ctx.fillStyle = `rgb(${c},${c + 2},${c + 4})`;
-      ctx.fillRect(x, y, 2, 2);
+      ctx.fillRect(rand() * size, rand() * size, 2, 2);
     }
-    // Subtle center dashed lane marking
-    ctx.fillStyle = 'rgba(235, 224, 178, 0.45)';
-    for (let y = 8; y < size; y += 64) {
-      ctx.fillRect(size / 2 - 2, y, 4, 28);
+    if (dashedCenter) {
+      ctx.fillStyle = 'rgba(235, 224, 178, 0.52)';
+      for (let y = 12; y < size; y += 64) {
+        ctx.fillRect(size / 2 - 2.5, y, 5, 28);
+      }
+      ctx.fillStyle = 'rgba(218, 222, 226, 0.34)';
+      ctx.fillRect(7, 0, 3.5, size);
+      ctx.fillRect(size - 10.5, 0, 3.5, size);
     }
-    // Edge wear lines
-    ctx.fillStyle = 'rgba(210, 214, 218, 0.25)';
-    ctx.fillRect(6, 0, 3, size);
-    ctx.fillRect(size - 9, 0, 3, size);
     dt.update();
     dt.wrapU = 1;
     dt.wrapV = 1;

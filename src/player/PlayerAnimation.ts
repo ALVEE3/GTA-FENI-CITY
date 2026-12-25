@@ -22,6 +22,7 @@ export class PlayerAnimation {
   private readonly leftLeg: TransformNode;
   private readonly rightLeg: TransformNode;
   private readonly materials: PBRMaterial[] = [];
+  private readonly casterMeshes: Mesh[] = [];
   private phase = 0;
   private blendWeight = 0;
   private landSquash = 0;
@@ -59,41 +60,63 @@ export class PlayerAnimation {
     shoeMat.roughness = 0.88;
     this.materials.push(shoeMat);
 
+    const soleMat = new PBRMaterial('pSole', scene);
+    soleMat.albedoColor = new Color3(0.86, 0.86, 0.83);
+    soleMat.roughness = 0.9;
+    this.materials.push(soleMat);
+
     const addCaster = (m: Mesh) => {
       m.isPickable = false;
+      this.casterMeshes.push(m);
       shadowGenerator?.addShadowCaster(m);
     };
 
-    // Legs (hip pivot at y = 0.90) + shoes
+    // Legs (hip pivot at y = 0.90) + shoes with light soles for clarity on dark asphalt
+    const pelvis = CreateBox('pPelvis', { width: 0.4, height: 0.16, depth: 0.22 }, scene);
+    pelvis.parent = this.root;
+    pelvis.position.set(0, 0.9, 0);
+    pelvis.material = pantsMat;
+    addCaster(pelvis);
+
     this.leftLeg = new TransformNode('pLeftLeg', scene);
     this.leftLeg.parent = this.root;
     this.leftLeg.position.set(-0.11, 0.9, 0);
-    const lLegMesh = CreateBox('pLLegM', { width: 0.16, height: 0.82, depth: 0.17 }, scene);
+    const lLegMesh = CreateBox('pLLegM', { width: 0.16, height: 0.84, depth: 0.17 }, scene);
     lLegMesh.parent = this.leftLeg;
-    lLegMesh.position.y = -0.43;
+    lLegMesh.position.y = -0.4;
     lLegMesh.material = pantsMat;
     addCaster(lLegMesh);
-    const lShoe = CreateBox('pLShoe', { width: 0.17, height: 0.1, depth: 0.25 }, scene);
+    const lShoe = CreateBox('pLShoe', { width: 0.17, height: 0.08, depth: 0.25 }, scene);
     lShoe.parent = this.leftLeg;
-    lShoe.position.set(0, -0.85, -0.04);
+    lShoe.position.set(0, -0.83, -0.04);
     lShoe.material = shoeMat;
     addCaster(lShoe);
+    const lSole = CreateBox('pLSole', { width: 0.18, height: 0.035, depth: 0.26 }, scene);
+    lSole.parent = this.leftLeg;
+    lSole.position.set(0, -0.885, -0.04);
+    lSole.material = soleMat;
+    lSole.isPickable = false;
 
     this.rightLeg = new TransformNode('pRightLeg', scene);
     this.rightLeg.parent = this.root;
     this.rightLeg.position.set(0.11, 0.9, 0);
-    const rLegMesh = CreateBox('pRLegM', { width: 0.16, height: 0.82, depth: 0.17 }, scene);
+    const rLegMesh = CreateBox('pRLegM', { width: 0.16, height: 0.84, depth: 0.17 }, scene);
     rLegMesh.parent = this.rightLeg;
-    rLegMesh.position.y = -0.43;
+    rLegMesh.position.y = -0.4;
     rLegMesh.material = pantsMat;
     addCaster(rLegMesh);
-    const rShoe = CreateBox('pRShoe', { width: 0.17, height: 0.1, depth: 0.25 }, scene);
+    const rShoe = CreateBox('pRShoe', { width: 0.17, height: 0.08, depth: 0.25 }, scene);
     rShoe.parent = this.rightLeg;
-    rShoe.position.set(0, -0.85, -0.04);
+    rShoe.position.set(0, -0.83, -0.04);
     rShoe.material = shoeMat;
     addCaster(rShoe);
+    const rSole = CreateBox('pRSole', { width: 0.18, height: 0.035, depth: 0.26 }, scene);
+    rSole.parent = this.rightLeg;
+    rSole.position.set(0, -0.885, -0.04);
+    rSole.material = soleMat;
+    rSole.isPickable = false;
 
-    // Torso (waist pivot at y = 0.92) + backpack on back (+Z faces behind player when yaw=0 faces -Z)
+    // Torso (waist pivot at y = 0.92) + backpack & shoulder straps
     this.torso = new TransformNode('pTorso', scene);
     this.torso.parent = this.root;
     this.torso.position.set(0, 0.92, 0);
@@ -108,6 +131,14 @@ export class PlayerAnimation {
     pack.position.set(0, 0.3, 0.17);
     pack.material = packMat;
     addCaster(pack);
+
+    for (const sx of [-0.12, 0.12]) {
+      const strap = CreateBox(`pStrap_${sx}`, { width: 0.045, height: 0.42, depth: 0.28 }, scene);
+      strap.parent = this.torso;
+      strap.position.set(sx, 0.35, 0.01);
+      strap.material = packMat;
+      strap.isPickable = false;
+    }
 
     // Head + hair cap
     this.head = new TransformNode('pHead', scene);
@@ -128,24 +159,41 @@ export class PlayerAnimation {
     hairMesh.material = hairMat;
     addCaster(hairMesh);
 
-    // Arms (shoulder pivot)
+    // Arms (shoulder pivot): short shirt sleeves + exposed skin forearms
     this.leftArm = new TransformNode('pLeftArm', scene);
     this.leftArm.parent = this.torso;
     this.leftArm.position.set(-0.29, 0.5, 0);
-    const lArmMesh = CreateBox('pLArmM', { width: 0.13, height: 0.58, depth: 0.14 }, scene);
+    const lSleeve = CreateBox('pLSleeve', { width: 0.14, height: 0.22, depth: 0.15 }, scene);
+    lSleeve.parent = this.leftArm;
+    lSleeve.position.y = -0.09;
+    lSleeve.material = shirtMat;
+    addCaster(lSleeve);
+    const lArmMesh = CreateBox('pLArmM', { width: 0.11, height: 0.36, depth: 0.12 }, scene);
     lArmMesh.parent = this.leftArm;
-    lArmMesh.position.y = -0.26;
-    lArmMesh.material = shirtMat;
+    lArmMesh.position.y = -0.37;
+    lArmMesh.material = skinMat;
     addCaster(lArmMesh);
 
     this.rightArm = new TransformNode('pRightArm', scene);
     this.rightArm.parent = this.torso;
     this.rightArm.position.set(0.29, 0.5, 0);
-    const rArmMesh = CreateBox('pRArmM', { width: 0.13, height: 0.58, depth: 0.14 }, scene);
+    const rSleeve = CreateBox('pRSleeve', { width: 0.14, height: 0.22, depth: 0.15 }, scene);
+    rSleeve.parent = this.rightArm;
+    rSleeve.position.y = -0.09;
+    rSleeve.material = shirtMat;
+    addCaster(rSleeve);
+    const rArmMesh = CreateBox('pRArmM', { width: 0.11, height: 0.36, depth: 0.12 }, scene);
     rArmMesh.parent = this.rightArm;
-    rArmMesh.position.y = -0.26;
-    rArmMesh.material = shirtMat;
+    rArmMesh.position.y = -0.37;
+    rArmMesh.material = skinMat;
     addCaster(rArmMesh);
+  }
+
+  setShadowGenerator(sg: ShadowGenerator | null): void {
+    if (!sg) return;
+    for (const m of this.casterMeshes) {
+      sg.addShadowCaster(m);
+    }
   }
 
   triggerLand(): void {

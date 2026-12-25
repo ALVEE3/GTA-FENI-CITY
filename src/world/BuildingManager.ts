@@ -56,7 +56,8 @@ function appendWallRing(
   yTop: number,
   bayWidthM: number,
   floorHeightM: number,
-  flipNormal: boolean
+  flipNormal: boolean,
+  perEdgeResetU = false
 ): void {
   const n = ring.length;
   if (n < 3) return;
@@ -80,9 +81,19 @@ function appendWallRing(
       nz = -nz;
     }
 
-    const u0 = uDist / bayWidthM;
-    const u1 = (uDist + edgeLen) / bayWidthM;
-    uDist += edgeLen;
+    let u0: number;
+    let u1: number;
+    if (perEdgeResetU) {
+      // Snap whole window bays per wall edge so windows NEVER wrap around 90° corners
+      const baySize = bayWidthM / 4; // 4 bays per texture
+      const bays = Math.max(1, Math.round(edgeLen / baySize));
+      u0 = 0;
+      u1 = bays / 4;
+    } else {
+      u0 = uDist / bayWidthM;
+      u1 = (uDist + edgeLen) / bayWidthM;
+      uDist += edgeLen;
+    }
 
     const base = buf.pos.length / 3;
     buf.pos.push(x0, yBottom, z0, x1, yBottom, z1, x1, yTop, z1, x0, yTop, z0);
@@ -134,6 +145,7 @@ export class BuildingManager {
   private readonly commMats: PBRMaterial[] = [];
   private readonly mosqueMat: PBRMaterial;
   private readonly roofMat: PBRMaterial;
+  private readonly plinthMat: PBRMaterial;
   private readonly shedMat: PBRMaterial;
 
   constructor(scene: Scene) {
@@ -188,17 +200,26 @@ export class BuildingManager {
     this.roofMat.roughness = 0.95;
     this.roofMat.metallic = 0.0;
     this.roofMat.backFaceCulling = false;
+    this.roofMat.zOffset = -2;
+
+    this.plinthMat = new PBRMaterial('bldg_plinth', scene);
+    this.plinthMat.albedoColor = new Color3(0.49, 0.48, 0.45);
+    this.plinthMat.roughness = 0.95;
+    this.plinthMat.metallic = 0.0;
+    this.plinthMat.backFaceCulling = false;
   }
 
   buildChunkBuildings(
     chunkKey: string,
     buildings: BuildingFeature[],
-    shadowGenerator: ShadowGenerator | null
+    shadowGenerator: ShadowGenerator | null,
+    isOnMajorRoad?: (x: number, z: number) => boolean
   ): { meshes: Mesh[]; colliders: BuildingCollider[] } {
     const meshes: Mesh[] = [];
     const colliders: BuildingCollider[] = [];
     const wallBuckets = new Map<PBRMaterial, GeomBuffer>();
     const roofBuf = createBuffer();
+    const plinthBuf = createBuffer();
     const domesToMerge: Mesh[] = [];
 
     const getBucket = (mat: PBRMaterial): GeomBuffer => {
@@ -211,6 +232,7 @@ export class BuildingManager {
     };
 
     const FOUNDATION_SKIRT_M = 2.5;
+    const PLINTH_HEIGHT_M = 0.38;
     const FLOOR_TILE_M = 12.8; // 4 floors per texture height (3.2 m/floor)
     const BAY_TILE_M = 14.0; // 4 window bays per texture width (3.5 m/bay)
 
@@ -252,25 +274,46 @@ export class BuildingManager {
         let maxX = -Infinity;
         let minZ = Infinity;
         let maxZ = -Infinity;
+        let sumX = 0;
+        let sumZ = 0;
         for (const [x, z] of ring.outer) {
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
           if (z < minZ) minZ = z;
           if (z > maxZ) maxZ = z;
+          sumX += x;
+          sumZ += z;
         }
         if (maxX - minX < 1.2 || maxZ - minZ < 1.2) continue;
 
-        const h = Math.max(2.6, Math.min(85, b.h));
+        // Skip misplaced OSM footprints whose centroid sits right inside a major road corridor
+        if (isOnMajorRoad) {
+          const cx = sumX / ring.outer.length;
+          const cz = sumZ / ring.outer.length;
+          if (isOnMajorRoad(cx, cz)) continue;
+        }
+
+        // Deterministic micro height jitter breaks coplanar overlap between adjacent wings
+        const roofJitter = ((seed % 11) - 5) * 0.06;
+        const h = Math.max(2.6, Math.min(85, b.h + roofJitter));
         const yBottom = b.baseY - FOUNDATION_SKIRT_M;
+        const yPlinthTop = b.baseY + PLINTH_HEIGHT_M;
         const yTop = b.baseY + h;
 
-        appendWallRing(wallBuf, ring.outer, yBottom, yTop, BAY_TILE_M, FLOOR_TILE_M, false);
+        // Plain concrete ground plinth hides foundation skirt (zero buried windows in grass)
+        appendWallRing(plinthBuf, ring.outer, yBottom, yPlinthTop, BAY_TILE_M, FLOOR_TILE_M, false, false);
         for (const hole of ring.holes) {
-          appendWallRing(wallBuf, hole, yBottom, yTop, BAY_TILE_M, FLOOR_TILE_M, true);
+          appendWallRing(plinthBuf, hole, yBottom, yPlinthTop, BAY_TILE_M, FLOOR_TILE_M, true, false);
+        }
+
+        // Windowed facade starts strictly above the concrete plinth with per-edge UV bay reset
+        appendWallRing(wallBuf, ring.outer, yPlinthTop, yTop, BAY_TILE_M, FLOOR_TILE_M, false, true);
+        for (const hole of ring.holes) {
+          appendWallRing(wallBuf, hole, yPlinthTop, yTop, BAY_TILE_M, FLOOR_TILE_M, true, true);
         }
 
         try {
-          appendRoofCap(roofBuf, ring.outer, ring.holes, yTop);
+          appendRoofCap(roofBuf, ring.outer, ring.holes, yTop + 0.03);
         } catch {
           // Ignore degenerate roof sliver
         }
@@ -306,10 +349,14 @@ export class BuildingManager {
     for (const [mat, buf] of wallBuckets.entries()) {
       if (buf.idx.length === 0) continue;
       const mesh = this.buildMeshFromBuffer(`bldg_walls_${chunkKey}_${groupIdx++}`, buf, mat);
-      if (shadowGenerator && (mat === this.mosqueMat || this.commMats.includes(mat))) {
+      if (shadowGenerator) {
         shadowGenerator.addShadowCaster(mesh);
       }
       meshes.push(mesh);
+    }
+
+    if (plinthBuf.idx.length > 0) {
+      meshes.push(this.buildMeshFromBuffer(`bldg_plinths_${chunkKey}`, plinthBuf, this.plinthMat));
     }
 
     if (roofBuf.idx.length > 0) {
@@ -338,6 +385,7 @@ export class BuildingManager {
     for (const m of this.commMats) m.dispose(true, true);
     this.mosqueMat.dispose();
     this.shedMat.dispose();
+    this.plinthMat.dispose();
     this.roofMat.dispose(true, true);
   }
 

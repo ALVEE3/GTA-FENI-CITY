@@ -5,6 +5,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -41,6 +42,8 @@ export class DroneController {
 
   private readonly keys = new Set<string>();
   private readonly rotors: Mesh[] = [];
+  private readonly shadowBlob: Mesh;
+  private readonly shadowBlobMat: StandardMaterial;
   private readonly mats: Array<PBRMaterial | StandardMaterial> = [];
   private readonly frontLedMat: StandardMaterial;
   private readonly rearLedMat: StandardMaterial;
@@ -171,6 +174,20 @@ export class DroneController {
       led.isPickable = false;
     }
 
+    this.shadowBlobMat = new StandardMaterial('droneShadowBlobMat', scene);
+    this.shadowBlobMat.diffuseColor = Color3.Black();
+    this.shadowBlobMat.specularColor = Color3.Black();
+    this.shadowBlobMat.emissiveColor = Color3.Black();
+    this.shadowBlobMat.disableLighting = true;
+    this.shadowBlobMat.alpha = 0.34;
+    this.mats.push(this.shadowBlobMat);
+
+    this.shadowBlob = CreateDisc('droneShadowBlob', { radius: 0.72, tessellation: 18 }, scene);
+    this.shadowBlob.rotation.x = Math.PI * 0.5;
+    this.shadowBlob.material = this.shadowBlobMat;
+    this.shadowBlob.isPickable = false;
+    this.shadowBlob.setEnabled(false);
+
     this.root.setEnabled(false);
 
     window.addEventListener('keydown', this.onKeyDown);
@@ -201,6 +218,7 @@ export class DroneController {
     this.moveDirection.set(0, 0, 0);
     this.keys.clear();
     this.root.setEnabled(false);
+    this.shadowBlob.setEnabled(false);
   }
 
   teleport(x: number, y: number, z: number): void {
@@ -298,6 +316,19 @@ export class DroneController {
     this.root.position.copyFrom(this.position);
     this.root.rotation.y = this.yaw;
 
+    // Ground contact shadow blob beneath drone for clearer depth perception when flying low
+    if (this.aglMeters < 35) {
+      const g = world.sampleGroundHeight(this.position.x, this.position.z);
+      const t = Math.max(0, Math.min(1, this.aglMeters / 35));
+      const scale = 0.85 + t * 1.45;
+      this.shadowBlob.position.set(this.position.x, g.y + 0.08, this.position.z);
+      this.shadowBlob.scaling.set(scale, scale, 1);
+      this.shadowBlobMat.alpha = 0.36 * (1 - t);
+      this.shadowBlob.setEnabled(true);
+    } else {
+      this.shadowBlob.setEnabled(false);
+    }
+
     this.updateCamera(dt, camera, world);
   }
 
@@ -309,6 +340,7 @@ export class DroneController {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    this.shadowBlob.dispose();
     this.root.dispose();
     for (const m of this.mats) m.dispose();
   }

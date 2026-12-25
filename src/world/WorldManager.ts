@@ -358,6 +358,11 @@ export class WorldManager {
     const meshes: Mesh[] = [];
     const roadBuilt = this.roads.buildChunkRoads(key, data.roads, data.rails, this.terrain);
     meshes.push(...roadBuilt.meshes);
+    if (this.shadowGenerator) {
+      for (const sm of roadBuilt.shadowMeshes) {
+        this.shadowGenerator.addShadowCaster(sm);
+      }
+    }
 
     const waterBuilt = this.water.buildChunkWaterAndLanduse(
       key,
@@ -368,7 +373,12 @@ export class WorldManager {
     );
     meshes.push(...waterBuilt.meshes);
 
-    const bldgBuilt = this.buildings.buildChunkBuildings(key, data.buildings, this.shadowGenerator);
+    const bldgBuilt = this.buildings.buildChunkBuildings(
+      key,
+      data.buildings,
+      this.shadowGenerator,
+      (x, z) => roadBuilt.isNearRoad(x, z, -0.2, true)
+    );
     meshes.push(...bldgBuilt.meshes);
 
     const vegMeshes = this.vegetation.buildChunkVegetation(
@@ -381,6 +391,11 @@ export class WorldManager {
       waterBuilt.isInWater,
       this.vegetationDensity
     );
+    if (this.shadowGenerator) {
+      for (const vm of vegMeshes) {
+        this.shadowGenerator.addShadowCaster(vm);
+      }
+    }
     meshes.push(...vegMeshes);
 
     const addedLms = this.landmarks.addChunkPois(key, data.pois, this.terrain);

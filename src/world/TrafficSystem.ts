@@ -1,7 +1,9 @@
+import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import type { WorldManager } from './WorldManager';
@@ -26,12 +28,20 @@ interface TrafficAgent {
 export class TrafficSystem {
   private readonly roads: Array<{ pts: Vec2[]; isBridge: boolean; midX: number; midZ: number }>;
   private readonly agents: TrafficAgent[] = [];
+  private readonly casterMeshes: Mesh[] = [];
   private readonly materials: PBRMaterial[] = [];
+  private shadowGenerator: ShadowGenerator | null;
   private seed = 2026;
   private lastAnchorX = Infinity;
   private lastAnchorZ = Infinity;
 
-  constructor(scene: Scene, overview: WorldOverview, maxVehicles = 28) {
+  constructor(
+    scene: Scene,
+    overview: WorldOverview,
+    maxVehicles = 28,
+    shadowGenerator: ShadowGenerator | null = null
+  ) {
+    this.shadowGenerator = shadowGenerator;
     this.roads = overview.majorRoads
       .filter((r) => r.p.length >= 2)
       .map((r) => {
@@ -70,22 +80,29 @@ export class TrafficSystem {
       x: number,
       y: number,
       z: number,
-      mat: PBRMaterial
+      mat: PBRMaterial,
+      castShadow = false
     ) => {
       const p = CreateBox(name, { width: w, height: h, depth: d }, scene);
       p.parent = parent;
       p.position.set(x, y, z);
       p.material = mat;
       p.isPickable = false;
+      if (castShadow) {
+        this.casterMeshes.push(p);
+        this.shadowGenerator?.addShadowCaster(p);
+      }
     };
 
     const addWheel = (parent: TransformNode, name: string, r: number, width: number, x: number, y: number, z: number) => {
-      const wh = CreateCylinder(name, { diameter: r * 2, height: width, tessellation: 10 }, scene);
+      const wh = CreateCylinder(name, { diameter: r * 2, height: width, tessellation: 12 }, scene);
       wh.parent = parent;
       wh.rotation.z = Math.PI * 0.5;
       wh.position.set(x, y, z);
       wh.material = tireMat;
       wh.isPickable = false;
+      this.casterMeshes.push(wh);
+      this.shadowGenerator?.addShadowCaster(wh);
     };
 
     for (let i = 0; i < maxVehicles; i++) {
@@ -94,43 +111,53 @@ export class TrafficSystem {
       const root = new TransformNode(`traffic_root_${i}`, scene);
 
       if (kind === 'cng') {
-        // Classic green Bangladeshi 3-wheeler CNG auto-rickshaw
-        addPart(root, `cng_base_${i}`, 1.32, 0.62, 2.55, 0, 0.52, 0, cngGreen);
-        addPart(root, `cng_bumper_${i}`, 1.24, 0.14, 0.12, 0, 0.34, 1.3, yellowTrim);
-        addPart(root, `cng_nose_${i}`, 0.96, 0.42, 0.55, 0, 0.88, 0.92, cngGreen);
-        addPart(root, `cng_wind_${i}`, 1.02, 0.48, 0.08, 0, 1.24, 0.68, glassMat);
-        addPart(root, `cng_roof_${i}`, 1.3, 0.16, 2.15, 0, 1.56, -0.1, cngCanopy);
-        addPart(root, `cng_rear_${i}`, 1.26, 0.72, 0.14, 0, 1.16, -1.16, cngCanopy);
-        addPart(root, `cng_hl_${i}`, 0.24, 0.18, 0.08, 0, 0.74, 1.28, headlightMat);
-        addPart(root, `cng_tl_l_${i}`, 0.18, 0.12, 0.06, -0.45, 0.62, -1.29, taillightMat);
-        addPart(root, `cng_tl_r_${i}`, 0.18, 0.12, 0.06, 0.45, 0.62, -1.29, taillightMat);
-        addWheel(root, `cng_wf_${i}`, 0.22, 0.16, 0, 0.22, 1.02);
-        addWheel(root, `cng_wbl_${i}`, 0.22, 0.16, -0.62, 0.22, -0.86);
-        addWheel(root, `cng_wbr_${i}`, 0.22, 0.16, 0.62, 0.22, -0.86);
+        // Classic green Bangladeshi 3-wheeler CNG auto-rickshaw with exposed wheels & A-pillars
+        addPart(root, `cng_base_${i}`, 1.28, 0.5, 2.02, 0, 0.62, -0.18, cngGreen, true); // rear tub (y = 0.37..0.87)
+        addPart(root, `cng_fender_${i}`, 0.42, 0.14, 0.54, 0, 0.56, 1.0, cngGreen); // front fork hood above wheel
+        addPart(root, `cng_nose_${i}`, 1.02, 0.48, 0.58, 0, 0.82, 0.82, cngGreen, true); // front cowling
+        addPart(root, `cng_bumper_${i}`, 1.22, 0.11, 0.1, 0, 0.48, 1.28, yellowTrim); // yellow guard bar clear of wheel
+        addPart(root, `cng_seat_${i}`, 1.12, 0.24, 0.48, 0, 0.94, -0.78, cngCanopy);
+        addPart(root, `cng_wind_${i}`, 1.06, 0.5, 0.06, 0, 1.28, 0.72, glassMat);
+        // Front A-pillars connecting cowl to canopy roof
+        addPart(root, `cng_apil_l_${i}`, 0.07, 0.66, 0.07, -0.56, 1.24, 0.72, cngCanopy);
+        addPart(root, `cng_apil_r_${i}`, 0.07, 0.66, 0.07, 0.56, 1.24, 0.72, cngCanopy);
+        // Rear side posts connecting rear tub to canopy roof
+        addPart(root, `cng_rpil_l_${i}`, 0.08, 0.72, 0.08, -0.58, 1.22, -1.08, cngCanopy);
+        addPart(root, `cng_rpil_r_${i}`, 0.08, 0.72, 0.08, 0.58, 1.22, -1.08, cngCanopy);
+        addPart(root, `cng_roof_${i}`, 1.32, 0.14, 2.02, 0, 1.62, -0.14, cngCanopy, true);
+        addPart(root, `cng_rear_${i}`, 1.26, 0.72, 0.12, 0, 1.22, -1.14, cngCanopy, true);
+        // Compact center headlight bezel & rear taillights
+        addPart(root, `cng_hl_${i}`, 0.16, 0.12, 0.06, 0, 0.78, 1.12, headlightMat);
+        addPart(root, `cng_tl_l_${i}`, 0.16, 0.1, 0.05, -0.44, 0.64, -1.21, taillightMat);
+        addPart(root, `cng_tl_r_${i}`, 0.16, 0.1, 0.05, 0.44, 0.64, -1.21, taillightMat);
+        // All 3 wheels (r = 0.25, centered at y = 0.25 -> bottom rests at y = 0.0) clearly visible
+        addWheel(root, `cng_wf_${i}`, 0.25, 0.16, 0, 0.25, 1.0);
+        addWheel(root, `cng_wbl_${i}`, 0.25, 0.17, -0.66, 0.25, -0.78);
+        addWheel(root, `cng_wbr_${i}`, 0.25, 0.17, 0.66, 0.25, -0.78);
       } else if (kind === 'car') {
-        // Two-tier white sedan with tinted cabin & wheels
-        addPart(root, `car_body_${i}`, 1.82, 0.62, 4.35, 0, 0.58, 0, carWhite);
-        addPart(root, `car_cabin_${i}`, 1.62, 0.56, 2.25, 0, 1.14, -0.18, carWhite);
-        addPart(root, `car_glass_${i}`, 1.66, 0.4, 1.98, 0, 1.16, -0.18, glassMat);
-        addPart(root, `car_hl_l_${i}`, 0.34, 0.16, 0.08, -0.62, 0.68, 2.18, headlightMat);
-        addPart(root, `car_hl_r_${i}`, 0.34, 0.16, 0.08, 0.62, 0.68, 2.18, headlightMat);
-        addPart(root, `car_tl_l_${i}`, 0.38, 0.16, 0.08, -0.62, 0.68, -2.18, taillightMat);
-        addPart(root, `car_tl_r_${i}`, 0.38, 0.16, 0.08, 0.62, 0.68, -2.18, taillightMat);
-        for (const [sx, sz] of [[-0.86, 1.32], [0.86, 1.32], [-0.86, -1.32], [0.86, -1.32]]) {
+        // Two-tier white sedan with tinted cabin & cleanly exposed wheels
+        addPart(root, `car_body_${i}`, 1.82, 0.6, 4.35, 0, 0.64, 0, carWhite, true);
+        addPart(root, `car_cabin_${i}`, 1.62, 0.56, 2.25, 0, 1.18, -0.18, carWhite, true);
+        addPart(root, `car_glass_${i}`, 1.66, 0.4, 1.98, 0, 1.2, -0.18, glassMat);
+        addPart(root, `car_hl_l_${i}`, 0.34, 0.15, 0.07, -0.62, 0.72, 2.18, headlightMat);
+        addPart(root, `car_hl_r_${i}`, 0.34, 0.15, 0.07, 0.62, 0.72, 2.18, headlightMat);
+        addPart(root, `car_tl_l_${i}`, 0.38, 0.15, 0.07, -0.62, 0.72, -2.18, taillightMat);
+        addPart(root, `car_tl_r_${i}`, 0.38, 0.15, 0.07, 0.62, 0.72, -2.18, taillightMat);
+        for (const [sx, sz] of [[-0.88, 1.32], [0.88, 1.32], [-0.88, -1.32], [0.88, -1.32]]) {
           addWheel(root, `car_w_${i}_${sx}_${sz}`, 0.32, 0.22, sx, 0.32, sz);
         }
       } else {
         // Intercity Bangladeshi bus with cream stripe, wide side window band & roof rack
-        addPart(root, `bus_body_${i}`, 2.42, 2.55, 8.6, 0, 1.72, 0, busRed);
-        addPart(root, `bus_stripe_${i}`, 2.46, 0.28, 8.64, 0, 1.35, 0, busStripe);
-        addPart(root, `bus_win_${i}`, 2.48, 0.85, 7.6, 0, 2.15, 0.1, glassMat);
-        addPart(root, `bus_front_${i}`, 2.28, 1.1, 0.1, 0, 2.08, 4.31, glassMat);
-        addPart(root, `bus_rack_${i}`, 1.9, 0.18, 5.2, 0, 3.08, -0.6, cngCanopy);
-        addPart(root, `bus_hl_l_${i}`, 0.32, 0.22, 0.08, -0.82, 0.92, 4.31, headlightMat);
-        addPart(root, `bus_hl_r_${i}`, 0.32, 0.22, 0.08, 0.82, 0.92, 4.31, headlightMat);
-        addPart(root, `bus_tl_l_${i}`, 0.32, 0.22, 0.08, -0.85, 0.92, -4.31, taillightMat);
-        addPart(root, `bus_tl_r_${i}`, 0.32, 0.22, 0.08, 0.85, 0.92, -4.31, taillightMat);
-        for (const [sx, sz] of [[-1.16, 2.6], [1.16, 2.6], [-1.16, -2.5], [1.16, -2.5]]) {
+        addPart(root, `bus_body_${i}`, 2.42, 2.52, 8.6, 0, 1.78, 0, busRed, true);
+        addPart(root, `bus_stripe_${i}`, 2.46, 0.28, 8.64, 0, 1.4, 0, busStripe);
+        addPart(root, `bus_win_${i}`, 2.48, 0.85, 7.6, 0, 2.2, 0.1, glassMat);
+        addPart(root, `bus_front_${i}`, 2.28, 1.1, 0.1, 0, 2.12, 4.31, glassMat);
+        addPart(root, `bus_rack_${i}`, 1.9, 0.18, 5.2, 0, 3.12, -0.6, cngCanopy);
+        addPart(root, `bus_hl_l_${i}`, 0.32, 0.22, 0.08, -0.82, 0.96, 4.31, headlightMat);
+        addPart(root, `bus_hl_r_${i}`, 0.32, 0.22, 0.08, 0.82, 0.96, 4.31, headlightMat);
+        addPart(root, `bus_tl_l_${i}`, 0.32, 0.22, 0.08, -0.85, 0.96, -4.31, taillightMat);
+        addPart(root, `bus_tl_r_${i}`, 0.32, 0.22, 0.08, 0.85, 0.96, -4.31, taillightMat);
+        for (const [sx, sz] of [[-1.18, 2.6], [1.18, 2.6], [-1.18, -2.5], [1.18, -2.5]]) {
           addWheel(root, `bus_w_${i}_${sx}_${sz}`, 0.48, 0.32, sx, 0.48, sz);
         }
       }
@@ -211,8 +238,16 @@ export class TrafficSystem {
 
       a.root.setEnabled(true);
       const g = world.sampleGroundHeight(wx, wz);
-      a.root.position.set(wx, g.y + (r.isBridge ? 0.08 : 0.02), wz);
+      a.root.position.set(wx, g.y + (r.isBridge ? 0.08 : 0.04), wz);
       a.root.rotation.y = Math.atan2(ux * a.dir, uz * a.dir);
+    }
+  }
+
+  setShadowGenerator(sg: ShadowGenerator | null): void {
+    this.shadowGenerator = sg;
+    if (!sg) return;
+    for (const m of this.casterMeshes) {
+      sg.addShadowCaster(m);
     }
   }
 

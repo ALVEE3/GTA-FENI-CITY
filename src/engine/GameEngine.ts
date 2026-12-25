@@ -71,11 +71,11 @@ const TIME_CONFIGS: Record<
     zenith: [0.2, 0.46, 0.76],
     horizon: [0.76, 0.85, 0.92],
     sunDiff: [1.0, 0.95, 0.86],
-    sunInt: 2.0,
+    sunInt: 2.4,
     sunOffset: [140, 210, 120],
     hemiSky: [0.84, 0.92, 1.0],
     hemiGround: [0.34, 0.37, 0.3],
-    hemiInt: 0.85,
+    hemiInt: 0.7,
   },
   sunset: {
     label: 'Golden Hour',
@@ -130,7 +130,7 @@ export class GameEngine {
 
     this.scene = new Scene(engine);
     this.scene.clearColor = new Color4(0.62, 0.79, 0.91, 1.0);
-    this.scene.ambientColor = new Color3(0.32, 0.36, 0.4);
+    this.scene.ambientColor = new Color3(0.28, 0.31, 0.35);
     this.scene.fogMode = Scene.FOGMODE_LINEAR;
     this.scene.fogColor = new Color3(0.76, 0.85, 0.92);
     this.scene.fogStart = 260;
@@ -140,18 +140,23 @@ export class GameEngine {
     this.hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), this.scene);
     this.hemiLight.diffuse = new Color3(0.84, 0.92, 1.0);
     this.hemiLight.groundColor = new Color3(0.34, 0.37, 0.3);
-    this.hemiLight.intensity = 0.85;
+    this.hemiLight.intensity = 0.7;
 
-    // Tropical daylight directional sun
+    // Tropical daylight directional sun with tight metric shadow frustum around player/camera
     this.sunLight = new DirectionalLight('sunLight', new Vector3(-0.55, -0.82, -0.45), this.scene);
     this.sunLight.position = this.sunOffset.clone();
     this.sunLight.diffuse = new Color3(1.0, 0.95, 0.86);
     this.sunLight.specular = new Color3(0.95, 0.92, 0.84);
-    this.sunLight.intensity = 2.0;
+    this.sunLight.intensity = 2.4;
     this.sunLight.shadowMinZ = 20;
-    this.sunLight.shadowMaxZ = 620;
+    this.sunLight.shadowMaxZ = 480;
     this.sunLight.autoCalcShadowZBounds = false;
-    this.sunLight.shadowOrthoScale = 0.6;
+    this.sunLight.autoUpdateExtends = false;
+    this.sunLight.shadowFrustumSize = 190;
+    this.sunLight.orthoLeft = -95;
+    this.sunLight.orthoRight = 95;
+    this.sunLight.orthoTop = 95;
+    this.sunLight.orthoBottom = -95;
 
     // Atmospheric daylight gradient sky dome via vertex colors (identical on WebGPU & WebGL 2)
     this.skyDome = CreateSphere('skyDome', { diameter: 2600, segments: 24, sideOrientation: 1 }, this.scene);
@@ -248,8 +253,9 @@ export class GameEngine {
       sg.useBlurExponentialShadowMap = false;
       sg.usePercentageCloserFiltering = true;
       sg.filteringQuality = preset === 'high' ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_LOW;
-      sg.bias = 0.0007;
-      sg.normalBias = 0.04;
+      sg.bias = 0.0005;
+      sg.normalBias = 0.03;
+      sg.setDarkness(0.25);
       this.shadowGenerator = sg;
     }
   }

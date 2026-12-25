@@ -75,7 +75,7 @@ async function bootstrap(): Promise<void> {
       game.shadowGenerator,
       game.presetConfig.vegetationDensity
     );
-    const traffic = new TrafficSystem(game.scene, overview, 24);
+    const traffic = new TrafficSystem(game.scene, overview, 24, game.shadowGenerator);
 
     const discoveries = new DiscoverySystem();
     if (saved) discoveries.hydrate(saved.discoveredLandmarks);
@@ -177,6 +177,8 @@ async function bootstrap(): Promise<void> {
         game.presetConfig.maxActiveRadiusChunks,
         game.presetConfig.vegetationDensity
       );
+      traffic.setShadowGenerator(game.shadowGenerator);
+      player.animation.setShadowGenerator(game.shadowGenerator);
       world.terrain.setDebugVisible(settings.showDebug);
       camera.sensitivity = settings.mouseSensitivity;
       camera.invertY = settings.invertY;

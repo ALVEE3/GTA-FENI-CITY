@@ -194,8 +194,8 @@ export class TerrainManager {
         positions[idx * 3 + 1] = wy;
         positions[idx * 3 + 2] = wz;
 
-        uvs[idx * 2] = c * 0.25;
-        uvs[idx * 2 + 1] = r * 0.25;
+        uvs[idx * 2] = c * 0.125;
+        uvs[idx * 2 + 1] = r * 0.125;
 
         // Subtle elevation tint preserving lowland delta/drainage readability
         const t = Math.max(0, Math.min(1, (wy - this.index.minY) / span));
@@ -269,20 +269,35 @@ export class TerrainManager {
     const size = 256;
     const dt = new DynamicTexture('terrainTex', { width: size, height: size }, this.scene, false);
     const ctx = dt.getContext();
-    ctx.fillStyle = '#9aa884';
+    ctx.fillStyle = '#8fa372';
     ctx.fillRect(0, 0, size, size);
-    // Deterministic subtle grain
+    // Seamless organic multi-tone delta grass & alluvial earth variation
     let seed = 1337;
     const rand = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    for (let i = 0; i < 3600; i++) {
+    for (let i = 0; i < 360; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const s = 1 + rand() * 3;
-      const v = rand();
-      ctx.fillStyle = v > 0.5 ? 'rgba(220,230,200,0.08)' : 'rgba(75,90,62,0.09)';
+      const r = 8 + rand() * 20;
+      const light = rand() > 0.48;
+      ctx.fillStyle = light ? 'rgba(176, 194, 138, 0.08)' : 'rgba(76, 96, 58, 0.08)';
+      // Wrap patches toroidally across all 9 tile offsets so edges NEVER show a grid seam
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          if (x + ox + r < 0 || x + ox - r > size || y + oy + r < 0 || y + oy - r > size) continue;
+          ctx.beginPath();
+          ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    for (let i = 0; i < 5200; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const s = 1 + rand() * 2.4;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(216, 226, 186, 0.10)' : 'rgba(66, 82, 50, 0.11)';
       ctx.fillRect(x, y, s, s);
     }
     dt.update();
