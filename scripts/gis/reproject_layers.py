@@ -232,9 +232,9 @@ def main() -> int:
             nom_gdf["geometry"] = nom_gdf.geometry.buffer(0)
             nom_gdf.to_file(inter_dir / "boundary_osm_crosscheck.gpkg", driver="GPKG")
 
-    # 2. Parse & deduplicate OSM elements from all available Overpass files
+    # 2. Parse & deduplicate OSM elements from all available Overpass files (including extra relations/infra)
     raw_elements: list[dict[str, Any]] = []
-    for fname in ("osm_upazila_network.json", "osm_town_centre_detail.json", "osm_full_upazila_detail.json"):
+    for fname in ("osm_upazila_network.json", "osm_town_centre_detail.json", "osm_full_upazila_detail.json", "osm_extra_features.json"):
         p = raw_dir / "osm" / fname
         if p.exists():
             with p.open("r", encoding="utf-8") as f:
@@ -253,6 +253,12 @@ def main() -> int:
     lamps: list[dict[str, Any]] = []
     pois: list[dict[str, Any]] = []
     places: list[dict[str, Any]] = []
+    power_towers: list[dict[str, Any]] = []
+    chimneys: list[dict[str, Any]] = []
+    rail_platforms: list[dict[str, Any]] = []
+    level_crossings: list[dict[str, Any]] = []
+    bus_stops: list[dict[str, Any]] = []
+    historic_sites: list[dict[str, Any]] = []
 
     for el in elements:
         etype = el.get("type")
@@ -269,6 +275,16 @@ def main() -> int:
                 trees.append({"source": "osm", "sourceId": eid, "kind": "tree", "confidence": "high", "geometry": pt})
             elif tags.get("highway") == "street_lamp":
                 lamps.append({"source": "osm", "sourceId": eid, "geometry": pt})
+            elif tags.get("power") == "tower":
+                power_towers.append({"source": "osm", "sourceId": eid, "kind": "tower", "geometry": pt})
+            elif tags.get("man_made") == "chimney":
+                chimneys.append({"source": "osm", "sourceId": eid, "name": tags.get("name"), "geometry": pt})
+            elif tags.get("railway") == "level_crossing":
+                level_crossings.append({"source": "osm", "sourceId": eid, "geometry": pt})
+            elif tags.get("highway") == "bus_stop" or tags.get("amenity") == "bus_station":
+                bus_stops.append({"source": "osm", "sourceId": eid, "name": tags.get("name"), "kind": str(tags.get("amenity") or "bus_stop"), "geometry": pt})
+            if tags.get("historic"):
+                historic_sites.append({"source": "osm", "sourceId": eid, "kind": str(tags["historic"]), "name": tags.get("name"), "geometry": pt})
             if tags.get("place"):
                 places.append({
                     "source": "osm",
@@ -301,17 +317,28 @@ def main() -> int:
             continue
 
         if etype == "relation":
-            if tags.get("natural") == "water" or tags.get("waterway") == "riverbank":
+            if tags.get("natural") == "water" or tags.get("water") or tags.get("waterway") == "riverbank":
                 geom = _stitch_relation_polygon(el)
                 if geom is not None:
+                    raw_wt = str(tags.get("water") or tags.get("waterway") or "water")
+                    if len(raw_wt) > 24 or "_" in raw_wt:
+                        raw_wt = "pond"
                     water_polys.append({
                         "source": "osm",
                         "sourceId": eid,
-                        "waterType": str(tags.get("water") or tags.get("waterway") or "water"),
+                        "waterType": raw_wt,
                         "name": tags.get("name"),
                         "nameBn": tags.get("name:bn"),
                         "geometry": geom,
                     })
+            elif tags.get("landuse") in ("farmland", "forest", "orchard", "grass", "meadow", "wetland", "cemetery", "education", "aquaculture") or tags.get("natural") in ("wood", "scrub", "grassland", "wetland", "sand") or tags.get("leisure") in ("park", "pitch", "stadium", "garden", "playground"):
+                geom = _stitch_relation_polygon(el)
+                if geom is not None:
+                    kind = str(tags.get("leisure") or tags.get("natural") or tags.get("landuse"))
+                    if kind == "aquaculture":
+                        water_polys.append({"source": "osm", "sourceId": eid, "waterType": "fishpond", "name": tags.get("name"), "nameBn": tags.get("name:bn"), "geometry": geom})
+                    else:
+                        landuse.append({"source": "osm", "sourceId": eid, "landuseClass": kind, "name": tags.get("name"), "geometry": geom})
             elif tags.get("building"):
                 geom = _stitch_relation_polygon(el)
                 if geom is not None:
@@ -349,6 +376,10 @@ def main() -> int:
                 width_m, width_src = _parse_osm_width(tags, est_w)
                 is_bridge = tags.get("bridge") in ("yes", "viaduct", "boardwalk")
                 is_tunnel = tags.get("tunnel") in ("yes", "culvert", "building_passage")
+                # Mohipal 6-lane flyover published total deck width is 24.62 m (twin carriageways -> ~11.8 m each)
+                if eid in ("osm:way/1110572038", "osm:way/1110572039"):
+                    width_m = 11.8
+                    width_src = "verified_published_spec_mohipal_6lane"
                 roads.append({
                     "source": "osm",
                     "sourceId": eid,
@@ -382,20 +413,39 @@ def main() -> int:
                     "geometry": LineString(coords),
                 })
 
+            if tags.get("railway") == "platform":
+                pgeom = Polygon(coords) if closed and len(coords) >= 4 else LineString(coords)
+                if not pgeom.is_valid:
+                    pgeom = pgeom.buffer(0)
+                if not pgeom.is_empty:
+                    rail_platforms.append({"source": "osm", "sourceId": eid, "name": tags.get("name"), "geometry": pgeom})
+            if tags.get("man_made") == "chimney":
+                c = Polygon(coords).representative_point() if closed else LineString(coords).representative_point()
+                chimneys.append({"source": "osm", "sourceId": eid, "name": tags.get("name"), "geometry": c})
+            if tags.get("historic") and closed:
+                c = Polygon(coords).representative_point()
+                historic_sites.append({"source": "osm", "sourceId": eid, "kind": str(tags["historic"]), "name": tags.get("name"), "geometry": c})
+
             if closed and (
                 tags.get("natural") == "water"
                 or tags.get("water")
                 or tags.get("waterway") == "riverbank"
-                or tags.get("landuse") in ("reservoir", "pond", "basin")
+                or tags.get("landuse") in ("reservoir", "pond", "basin", "aquaculture")
+                or tags.get("leisure") == "swimming_pool"
             ):
                 poly = Polygon(coords)
                 if not poly.is_valid:
                     poly = poly.buffer(0)
                 if not poly.is_empty and poly.geom_type in ("Polygon", "MultiPolygon"):
+                    raw_wt = str(tags.get("water") or tags.get("landuse") or tags.get("waterway") or ("pool" if tags.get("leisure") == "swimming_pool" else "water"))
+                    if raw_wt == "aquaculture":
+                        raw_wt = "fishpond"
+                    if len(raw_wt) > 24 or "_" in raw_wt:
+                        raw_wt = "pond"
                     water_polys.append({
                         "source": "osm",
                         "sourceId": eid,
-                        "waterType": str(tags.get("water") or tags.get("landuse") or tags.get("waterway") or "water"),
+                        "waterType": raw_wt,
                         "name": tags.get("name"),
                         "nameBn": tags.get("name:bn"),
                         "geometry": poly,
@@ -413,13 +463,40 @@ def main() -> int:
             if closed and (tags.get("building") or tags.get("building:part")):
                 is_part = bool(tags.get("building:part")) and not bool(tags.get("building"))
                 bclass = str(tags.get("building") or tags.get("building:part") or "yes")
-                if tags.get("amenity") == "place_of_worship" or "mosque" in str(tags.get("name", "")).lower():
-                    bclass = "mosque"
+                nm_l = str(tags.get("name", "")).lower()
+                # Normalize real-world classes from OSM tags & Bengali/English names
+                if tags.get("historic") == "monument" or any(k in nm_l for k in ("শহীদ মিনার", "shaheed minar", "shahid minar", "sritisthombho", "smritistambha")):
+                    bclass = "monument"
+                elif tags.get("amenity") == "place_of_worship" or any(k in nm_l for k in ("mosque", "masjid", "মসজিদ", "ঈদগাহ", "eidgah")):
+                    bclass = "temple" if (tags.get("religion") == "hindu" or any(k in nm_l for k in ("temple", "mandir", "mondir", "মন্দির"))) else "mosque"
+                elif bclass == "industrial" or any(k in nm_l for k in ("bricks", "brick", "ইট", "ব্রিকস")):
+                    if tags.get("man_made") == "works" or any(k in nm_l for k in ("bricks", "brick", "ইট", "ব্রিকস")):
+                        bclass = "brick_kiln"
+                elif "shopping" in bclass.lower() or "complex" in bclass.lower():
+                    bclass = "commercial"
+                elif bclass == "yes":
+                    if any(k in nm_l for k in ("hospital", "হাসপাতাল", "clinic", "diabetic")):
+                        bclass = "hospital"
+                    elif any(k in nm_l for k in ("college", "কলেজ")):
+                        bclass = "college"
+                    elif any(k in nm_l for k in ("school", "স্কুল", "madrasha", "madrasa", "মাদ্রাসা")):
+                        bclass = "school"
+                    elif any(k in nm_l for k in ("market", "bazar", "bazaar", "বাজার", "mall", "center", "centre", "complex", "bank", "hotel")):
+                        bclass = "commercial"
+                    elif any(k in nm_l for k in ("deputy commissioner", "judge court", "lged", "badc", "police", "prison", "pouro", "pourosova", "paurashava", "circuit house", "post office", "registry")):
+                        bclass = "civic"
                 poly = Polygon(coords)
                 if not poly.is_valid:
                     poly = poly.buffer(0)
                 if not poly.is_empty and poly.geom_type in ("Polygon", "MultiPolygon"):
                     h_m, lv, h_src, conf = _parse_building_height(tags, bclass)
+                    if bclass == "brick_kiln" and h_src == "estimated_from_class":
+                        h_m, lv = 4.2, 1
+                    elif bclass == "monument" and h_src == "estimated_from_class":
+                        h_m, lv = 11.0, 1
+                    elif bclass == "yes" and "tower" in nm_l and h_src == "estimated_from_class":
+                        bclass = "commercial"
+                        h_m, lv = 22.0, 6
                     buildings.append({
                         "source": "osm",
                         "sourceId": eid,
@@ -448,11 +525,12 @@ def main() -> int:
                         })
 
             if closed and (
-                tags.get("landuse") in ("farmland", "residential", "commercial", "industrial", "forest", "orchard", "grass", "meadow", "wetland")
+                tags.get("landuse") in ("farmland", "residential", "commercial", "industrial", "forest", "orchard", "grass", "meadow", "wetland", "education", "cemetery", "farmyard", "religious", "recreation_ground", "village_green", "allotments", "retail", "military", "construction")
                 or tags.get("leisure") in ("park", "pitch", "stadium", "garden", "playground", "recreation_ground", "track")
                 or tags.get("natural") in ("wood", "scrub", "grassland", "wetland", "sand")
+                or tags.get("amenity") == "grave_yard"
             ):
-                kind = str(tags.get("leisure") or tags.get("natural") or tags.get("landuse"))
+                kind = str(tags.get("leisure") or tags.get("natural") or tags.get("landuse") or tags.get("amenity"))
                 poly = Polygon(coords)
                 if not poly.is_valid:
                     poly = poly.buffer(0)
@@ -489,6 +567,12 @@ def main() -> int:
         "lamps": _safe_save_gpkg(lamps, inter_dir / "lamps_utm.gpkg", target_crs),
         "pois": _safe_save_gpkg(pois, inter_dir / "pois_utm.gpkg", target_crs),
         "places": _safe_save_gpkg(places, inter_dir / "places_utm.gpkg", target_crs),
+        "power_towers": _safe_save_gpkg(power_towers, inter_dir / "power_towers_utm.gpkg", target_crs),
+        "chimneys": _safe_save_gpkg(chimneys, inter_dir / "chimneys_utm.gpkg", target_crs),
+        "rail_platforms": _safe_save_gpkg(rail_platforms, inter_dir / "rail_platforms_utm.gpkg", target_crs),
+        "level_crossings": _safe_save_gpkg(level_crossings, inter_dir / "level_crossings_utm.gpkg", target_crs),
+        "bus_stops": _safe_save_gpkg(bus_stops, inter_dir / "bus_stops_utm.gpkg", target_crs),
+        "historic_sites": _safe_save_gpkg(historic_sites, inter_dir / "historic_sites_utm.gpkg", target_crs),
     }
 
     summary = {

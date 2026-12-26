@@ -14,6 +14,7 @@ import { SettingsMenu } from './ui/SettingsMenu';
 import { WorldMap } from './ui/WorldMap';
 import { validateOrigin } from './world/GeoCoordinates';
 import { TrafficSystem } from './world/TrafficSystem';
+import { WorldCoverSampler } from './world/WorldCoverSampler';
 import type {
   BoundaryCollection,
   ChunkIndex,
@@ -45,17 +46,18 @@ async function bootstrap(): Promise<void> {
     const game = await GameEngine.create(canvas);
 
     loadingBar.style.width = '36%';
-    loadingStatus.textContent = 'Loading verified Feni Sadar manifest and boundaries...';
+    loadingStatus.textContent = 'Loading verified Feni Sadar manifest, boundaries, and 10 m WorldCover...';
     const manifest = await fetchJson<WorldManifest>(`${baseUrl}manifest.json`);
     validateOrigin(manifest.coordinateSystem.origin);
 
-    const [terrainIndex, chunkIndex, upazila, unions, buffer, overview] = await Promise.all([
+    const [terrainIndex, chunkIndex, upazila, unions, buffer, overview, worldCover] = await Promise.all([
       fetchJson<TerrainIndex>(`${baseUrl}${manifest.terrain.indexUrl}`),
       fetchJson<ChunkIndex>(`${baseUrl}${manifest.chunks.indexUrl}`),
       fetchJson<BoundaryCollection>(`${baseUrl}${manifest.boundaries.upazilaUrl}`),
       fetchJson<BoundaryCollection>(`${baseUrl}${manifest.boundaries.unionsUrl}`),
       fetchJson<BoundaryCollection>(`${baseUrl}${manifest.boundaries.bufferUrl}`),
       fetchJson<WorldOverview>(`${baseUrl}${manifest.overviewUrl}`),
+      WorldCoverSampler.load(baseUrl),
     ]);
 
     const saveSystem = new SaveSystem(manifest.worldVersion);
@@ -73,7 +75,8 @@ async function bootstrap(): Promise<void> {
       terrainIndex,
       chunkIndex,
       game.shadowGenerator,
-      game.presetConfig.vegetationDensity
+      game.presetConfig.vegetationDensity,
+      worldCover
     );
     const traffic = new TrafficSystem(game.scene, overview, 24, game.shadowGenerator);
 
@@ -161,7 +164,7 @@ async function bootstrap(): Promise<void> {
         }
         hud.showToast(`Relocated: ${label}`);
       });
-    });
+    }, baseUrl);
 
     let started = false;
     let menuSubtitle = document.getElementById('menu-subtitle')!;
@@ -271,6 +274,27 @@ async function bootstrap(): Promise<void> {
     (window as unknown as Record<string, unknown>).__FENI_WORLD__ = {
       manifest,
       backend: game.backend,
+      teleport: async (tx: number, tz: number) => {
+        started = true;
+        mainMenu.setVisible(false);
+        hud.setVisible(true);
+        await world.clearAndReloadAround(tx, tz);
+        const open = world.findSafeOpenSpot(tx, tz);
+        const safe = world.sampleGroundHeight(open.x, open.z);
+        if (controlMode === 'drone') {
+          drone.teleport(open.x, safe.y + 18, open.z);
+        } else {
+          player.teleport(open.x, safe.y + 0.15, open.z);
+          camera.snapToTarget(player.position);
+        }
+        return { x: open.x, y: safe.y, z: open.z };
+      },
+      setDrone: (on: boolean) => {
+        if ((controlMode === 'drone') !== on) toggleDroneMode();
+      },
+      setMapOpen: (open: boolean) => {
+        worldMap.setOpen(open);
+      },
       getState: () => ({
         mode: controlMode,
         x: controlMode === 'drone' ? drone.position.x : player.position.x,

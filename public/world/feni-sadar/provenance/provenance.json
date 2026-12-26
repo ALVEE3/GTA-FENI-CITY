@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T22:47:10+00:00",
+  "generatedAt": "2026-12-26T20:45:35+00:00",
   "acquiredDatasets": [
     {
       "dataset": "HDX COD-AB Bangladesh Subnational Administrative Boundaries",
@@ -169,7 +169,7 @@
     }
   ],
   "lgedMerge": {
-    "generatedAt": "2026-12-24T22:45:34+00:00",
+    "generatedAt": "2026-12-26T20:42:42+00:00",
     "lgedSource": "HDX / LGED Bangladesh (legacy HR.info terms — see LICENSES_AND_ATTRIBUTION.md)",
     "roads": {
       "osmInputCount": 4681,

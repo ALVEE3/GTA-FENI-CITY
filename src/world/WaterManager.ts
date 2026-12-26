@@ -82,6 +82,13 @@ export class WaterManager {
       orchard: new Color3(0.26, 0.39, 0.21),
       wetland: new Color3(0.25, 0.38, 0.31),
       sand: new Color3(0.64, 0.57, 0.44),
+      education: new Color3(0.29, 0.42, 0.25),
+      cemetery: new Color3(0.24, 0.36, 0.22),
+      grave_yard: new Color3(0.24, 0.36, 0.22),
+      recreation_ground: new Color3(0.24, 0.41, 0.22),
+      village_green: new Color3(0.26, 0.43, 0.22),
+      meadow: new Color3(0.32, 0.45, 0.24),
+      farmyard: new Color3(0.45, 0.42, 0.31),
     };
     for (const [k, col] of Object.entries(palette)) {
       const m = new PBRMaterial(`lu_${k}`, scene);
@@ -106,7 +113,7 @@ export class WaterManager {
     waterways: WaterwayFeature[],
     landuse: LanduseFeature[],
     terrain: TerrainManager
-  ): { meshes: Mesh[]; isInWater: (x: number, z: number) => boolean } {
+  ): { meshes: Mesh[]; isInWater: (x: number, z: number, pad?: number) => boolean } {
     const meshes: Mesh[] = [];
     const waterPolysForTest: Array<{ outer: Vec2[]; holes: Vec2[][] }> = [];
 
@@ -130,7 +137,7 @@ export class WaterManager {
           if (tris.length >= 3) {
             const subVert = (x: number, z: number): number => {
               const idx = waterPos.length / 3;
-              waterPos.push(x, terrain.sampleHeight(x, z) + 0.1, z);
+              waterPos.push(x, terrain.sampleHeight(x, z) + 0.2, z);
               waterUv.push(x * 0.04, z * 0.04);
               return idx;
             };
@@ -145,7 +152,7 @@ export class WaterManager {
                 Math.hypot(cx - bx, cz - bz),
                 Math.hypot(ax - cx, az - cz)
               );
-              if (depth < 4 && maxEdge > 8) {
+              if (depth < 4 && maxEdge > 6) {
                 const abx = (ax + bx) * 0.5;
                 const abz = (az + bz) * 0.5;
                 const bcx = (bx + cx) * 0.5;
@@ -201,9 +208,16 @@ export class WaterManager {
             const l2 = Math.hypot(e2x, e2z) || 1;
             let ox = ((-e1z / l1 - e2z / l2) * 0.5) * outSign;
             let oz = ((e1x / l1 + e2x / l2) * 0.5) * outSign;
-            const oLen = Math.hypot(ox, oz) || 1;
-            ox /= oLen;
-            oz /= oLen;
+            const oLen = Math.hypot(ox, oz);
+            if (oLen < 0.25) {
+              // Degenerate sharp hairpin corner: fall back cleanly to first edge normal (no triangular spike!)
+              ox = (-e1z / l1) * outSign;
+              oz = (e1x / l1) * outSign;
+            } else {
+              const clampedScale = Math.min(1.35, 1.0 / oLen);
+              ox *= clampedScale;
+              oz *= clampedScale;
+            }
 
             const crestX = curr[0] + ox * 0.8;
             const crestZ = curr[1] + oz * 0.8;
@@ -305,17 +319,37 @@ export class WaterManager {
       meshes.push(this.buildMesh(`lu_${chunkKey}_${k}`, b.pos, b.idx, b.uv, this.landuseMats.get(k)!));
     }
 
-    const isInWater = (x: number, z: number): boolean => {
-      for (const poly of waterPolysForTest) {
-        if (pointInRing(x, z, poly.outer)) {
-          let inHole = false;
-          for (const h of poly.holes) {
-            if (pointInRing(x, z, h)) {
-              inHole = true;
-              break;
+    const isInWater = (x: number, z: number, pad = 2.0): boolean => {
+      // Check water polygons (with optional shoreline pad at sample offsets)
+      const checkPts: Array<[number, number]> = pad > 0 ? [[x, z], [x + pad, z], [x - pad, z], [x, z + pad], [x, z - pad]] : [[x, z]];
+      for (const [qx, qz] of checkPts) {
+        for (const poly of waterPolysForTest) {
+          if (pointInRing(qx, qz, poly.outer)) {
+            let inHole = false;
+            for (const h of poly.holes) {
+              if (pointInRing(qx, qz, h)) {
+                inHole = true;
+                break;
+              }
             }
+            if (!inHole) return true;
           }
-          if (!inHole) return true;
+        }
+      }
+      // Also exclude waterways (rivers, canals, streams) so trees never grow in water channels
+      for (const ww of waterways) {
+        const thresh = Math.max(1.5, ww.w * 0.5) + pad;
+        const threshSq = thresh * thresh;
+        for (let i = 0; i < ww.p.length - 1; i++) {
+          const ax = ww.p[i][0];
+          const az = ww.p[i][1];
+          const bx = ww.p[i + 1][0];
+          const bz = ww.p[i + 1][1];
+          const dx = bx - ax;
+          const dz = bz - az;
+          const l2 = dx * dx + dz * dz;
+          const t = l2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+          if ((x - (ax + t * dx)) ** 2 + (z - (az + t * dz)) ** 2 <= threshSq) return true;
         }
       }
       return false;

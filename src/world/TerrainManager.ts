@@ -10,6 +10,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { ChunkLoader } from './ChunkLoader';
 import { worldToChunk } from './GeoCoordinates';
 import type { TerrainChunkMeta, TerrainIndex } from './types';
+import type { WorldCoverSampler } from './WorldCoverSampler';
 
 interface LoadedTerrainChunk {
   key: string;
@@ -36,13 +37,15 @@ export class TerrainManager {
   private showDebug = false;
   private readonly size: number;
   private readonly gridN: number;
+  private worldCover: WorldCoverSampler | null = null;
 
-  constructor(scene: Scene, baseUrl: string, index: TerrainIndex) {
+  constructor(scene: Scene, baseUrl: string, index: TerrainIndex, worldCover: WorldCoverSampler | null = null) {
     this.scene = scene;
     this.baseUrl = baseUrl;
     this.index = index;
     this.size = index.chunkSizeMeters;
     this.gridN = index.gridSize;
+    this.worldCover = worldCover;
     this.loader = new ChunkLoader<Float32Array>(4, 96);
 
     for (const meta of index.chunks) {
@@ -197,14 +200,19 @@ export class TerrainManager {
         uvs[idx * 2] = c * 0.125;
         uvs[idx * 2 + 1] = r * 0.125;
 
-        // Subtle elevation tint preserving lowland delta/drainage readability
+        // Satellite-accurate ESA WorldCover 10 m biome tint blended subtly with DEM elevation
         const t = Math.max(0, Math.min(1, (wy - this.index.minY) / span));
-        const rCol = 0.44 + t * 0.14;
-        const gCol = 0.56 + t * 0.08;
-        const bCol = 0.34 + t * 0.08;
-        colors[idx * 4] = rCol;
-        colors[idx * 4 + 1] = gCol;
-        colors[idx * 4 + 2] = bCol;
+        if (this.worldCover) {
+          const [br, bg, bb] = this.worldCover.sampleBiomeTint(wx, wz);
+          const elevShade = 0.94 + t * 0.14;
+          colors[idx * 4] = Math.min(1, br * elevShade);
+          colors[idx * 4 + 1] = Math.min(1, bg * elevShade);
+          colors[idx * 4 + 2] = Math.min(1, bb * elevShade);
+        } else {
+          colors[idx * 4] = 0.44 + t * 0.14;
+          colors[idx * 4 + 1] = 0.56 + t * 0.08;
+          colors[idx * 4 + 2] = 0.34 + t * 0.08;
+        }
         colors[idx * 4 + 3] = 1.0;
       }
     }
@@ -269,7 +277,8 @@ export class TerrainManager {
     const size = 256;
     const dt = new DynamicTexture('terrainTex', { width: size, height: size }, this.scene, false);
     const ctx = dt.getContext();
-    ctx.fillStyle = '#8fa372';
+    // Neutral pale organic grain base so WorldCover satellite biome vertex colors shine accurately
+    ctx.fillStyle = '#dad8ce';
     ctx.fillRect(0, 0, size, size);
     // Seamless organic multi-tone delta grass & alluvial earth variation
     let seed = 1337;
@@ -282,7 +291,7 @@ export class TerrainManager {
       const y = rand() * size;
       const r = 8 + rand() * 20;
       const light = rand() > 0.48;
-      ctx.fillStyle = light ? 'rgba(176, 194, 138, 0.08)' : 'rgba(76, 96, 58, 0.08)';
+      ctx.fillStyle = light ? 'rgba(244, 242, 232, 0.11)' : 'rgba(130, 128, 114, 0.11)';
       // Wrap patches toroidally across all 9 tile offsets so edges NEVER show a grid seam
       for (const ox of [-size, 0, size]) {
         for (const oy of [-size, 0, size]) {

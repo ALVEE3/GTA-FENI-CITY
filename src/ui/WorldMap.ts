@@ -1,5 +1,7 @@
 import { pointInPolygonWithHoles } from '../world/BuildingManager';
-import type { BoundaryCollection, WorldManifest, WorldOverview } from '../world/types';
+import { geoToGame } from '../world/GeoCoordinates';
+import { HERO_LANDMARKS } from '../world/LandmarkArchitecture';
+import type { BoundaryCollection, MapBasemapMeta, WorldManifest, WorldOverview } from '../world/types';
 
 /**
  * In-game interactive 2D geographic map sharing the exact local metre coordinate system
@@ -22,6 +24,9 @@ export class WorldMap {
   private isDragging = false;
   private lastMouseX = 0;
   private lastMouseY = 0;
+  private basemapImg: HTMLImageElement | null = null;
+  private basemapMeta: MapBasemapMeta | null = null;
+  private readonly heroPoints: Array<{ name: string; category: string; x: number; z: number }>;
 
   constructor(
     private readonly manifest: WorldManifest,
@@ -29,8 +34,14 @@ export class WorldMap {
     private readonly unions: BoundaryCollection,
     private readonly buffer: BoundaryCollection,
     private readonly overview: WorldOverview,
-    private readonly onTeleport?: (x: number, z: number, label: string) => void
+    private readonly onTeleport?: (x: number, z: number, label: string) => void,
+    baseUrl = '/world/feni-sadar/'
   ) {
+    this.heroPoints = HERO_LANDMARKS.map((h) => {
+      const g = geoToGame({ lat: h.lat, lon: h.lon }, manifest.coordinateSystem.origin);
+      return { name: h.name, category: h.category, x: g.x, z: g.z };
+    });
+    void this.loadBasemap(baseUrl);
     this.modal = document.getElementById('map-modal')!;
     this.canvas = document.getElementById('worldmap-canvas') as HTMLCanvasElement;
     this.ctx = this.canvas.getContext('2d')!;
@@ -53,6 +64,7 @@ export class WorldMap {
       this.lastMouseY = e.clientY;
       this.centerX -= dx / this.pixelsPerMeter;
       this.centerZ -= dy / this.pixelsPerMeter;
+      this.clampCenter();
     });
     window.addEventListener('mouseup', () => {
       this.isDragging = false;
@@ -63,7 +75,8 @@ export class WorldMap {
         if (!this.open) return;
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-        this.pixelsPerMeter = Math.max(0.015, Math.min(1.8, this.pixelsPerMeter * factor));
+        this.pixelsPerMeter = Math.max(0.032, Math.min(1.8, this.pixelsPerMeter * factor));
+        this.clampCenter();
       },
       { passive: false }
     );
@@ -93,6 +106,7 @@ export class WorldMap {
     this.modal.classList.toggle('hidden', !open);
     if (open) {
       this.resizeCanvas();
+      this.clampCenter();
     }
   }
 
@@ -130,6 +144,22 @@ export class WorldMap {
       w * 0.5 + (x - px) * scale,
       h * 0.5 + (z - pz) * scale,
     ];
+
+    // Waterways on minimap
+    if (this.overview.waterways) {
+      c.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      for (const ww of this.overview.waterways) {
+        if (ww.p.length < 2) continue;
+        c.lineWidth = Math.max(1.0, Math.min(3.5, ww.w * scale * 0.7));
+        c.beginPath();
+        ww.p.forEach(([x, z], idx) => {
+          const [sx, sy] = toMini(x, z);
+          if (idx === 0) c.moveTo(sx, sy);
+          else c.lineTo(sx, sy);
+        });
+        c.stroke();
+      }
+    }
 
     // Water
     c.fillStyle = 'rgba(14, 116, 174, 0.72)';
@@ -205,6 +235,17 @@ export class WorldMap {
       vh * 0.5 + (z - this.centerZ) * this.pixelsPerMeter,
     ];
 
+    // Hillshaded ESA WorldCover 10 m satellite landcover basemap underneath vectors!
+    if (this.basemapImg && this.basemapMeta) {
+      const [bx, by] = toScreen(this.basemapMeta.minGameX, this.basemapMeta.minGameZ);
+      const bw = (this.basemapMeta.maxGameX - this.basemapMeta.minGameX) * this.pixelsPerMeter;
+      const bh = (this.basemapMeta.maxGameZ - this.basemapMeta.minGameZ) * this.pixelsPerMeter;
+      c.save();
+      c.globalAlpha = 0.72;
+      c.drawImage(this.basemapImg, bx, by, bw, bh);
+      c.restore();
+    }
+
     // Buffer boundary (clearly dashed grey, outside Upazila)
     c.setLineDash([4, 4]);
     c.strokeStyle = 'rgba(148, 163, 184, 0.55)';
@@ -228,8 +269,24 @@ export class WorldMap {
       c.strokeRect(sx, sy, cs * this.pixelsPerMeter, cs * this.pixelsPerMeter);
     }
 
-    // Water bodies
-    c.fillStyle = 'rgba(14, 165, 233, 0.55)';
+    // Waterways (rivers, canals, drains)
+    if (this.overview.waterways) {
+      c.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+      for (const ww of this.overview.waterways) {
+        if (ww.p.length < 2) continue;
+        c.lineWidth = Math.max(1.0, Math.min(4.0, ww.w * this.pixelsPerMeter * 0.6 + 0.8));
+        c.beginPath();
+        ww.p.forEach(([x, z], idx) => {
+          const [sx, sy] = toScreen(x, z);
+          if (idx === 0) c.moveTo(sx, sy);
+          else c.lineTo(sx, sy);
+        });
+        c.stroke();
+      }
+    }
+
+    // Water bodies (OSM + ESA WorldCover 10 m filled gaps)
+    c.fillStyle = 'rgba(14, 165, 233, 0.72)';
     for (const wf of this.overview.water) {
       if (wf.outer.length < 3) continue;
       c.beginPath();
@@ -290,27 +347,45 @@ export class WorldMap {
     c.lineWidth = 2.4;
     this.strokeCollection(c, this.upazila, toScreen);
 
-    // Verified POIs
-    for (const p of this.overview.pois) {
-      if (this.pixelsPerMeter < 0.08 && !discoveredIds.has(p.sourceId)) continue;
-      const [sx, sy] = toScreen(p.x, p.z);
+    // Shared screen-space label collision table (Hero landmarks -> Union labels -> POI labels)
+    const drawnBoxes: Array<[number, number, number, number]> = [];
+    const tryDrawLabel = (text: string, lx: number, ly: number, font: string, color: string, align: CanvasTextAlign = 'left') => {
+      c.font = font;
+      c.textAlign = align;
+      const tw = c.measureText(text).width + 6;
+      const th = 13;
+      const x0 = align === 'center' ? lx - tw * 0.5 : lx;
+      const y0 = ly - th + 3;
+      for (const [bx0, by0, bx1, by1] of drawnBoxes) {
+        if (x0 < bx1 && x0 + tw > bx0 && y0 < by1 && y0 + th > by0) {
+          c.textAlign = 'left';
+          return;
+        }
+      }
+      drawnBoxes.push([x0, y0, x0 + tw, y0 + th]);
+      c.fillStyle = color;
+      c.fillText(text, lx, ly);
+      c.textAlign = 'left';
+    };
+
+    // 1. Verified Hero Landmarks (highest priority)
+    for (const h of this.heroPoints) {
+      const [sx, sy] = toScreen(h.x, h.z);
       if (sx < -20 || sx > vw + 20 || sy < -20 || sy > vh + 20) continue;
-      c.fillStyle = discoveredIds.has(p.sourceId) ? '#22c55e' : '#fbbf24';
+      c.fillStyle = h.category === 'mosque' ? '#10b981' : h.category === 'flyover' || h.category === 'bridge' ? '#f97316' : h.category === 'park' ? '#4ade80' : '#f43f5e';
+      c.strokeStyle = '#0f172a';
+      c.lineWidth = 1.2;
       c.beginPath();
-      c.arc(sx, sy, 3.2, 0, Math.PI * 2);
+      c.arc(sx, sy, 4.6, 0, Math.PI * 2);
       c.fill();
-      if (this.pixelsPerMeter > 0.25) {
-        c.fillStyle = '#f8fafc';
-        c.font = '11px sans-serif';
-        c.fillText(p.name, sx + 6, sy + 4);
+      c.stroke();
+      if (this.pixelsPerMeter >= 0.045) {
+        tryDrawLabel(h.name, sx + 7, sy + 3, 'bold 10px sans-serif', '#ffffff');
       }
     }
 
-    // Union labels
+    // 2. Union labels (collision-checked against Hero labels)
     if (this.pixelsPerMeter < 0.22) {
-      c.fillStyle = 'rgba(254, 243, 199, 0.85)';
-      c.font = '600 10px sans-serif';
-      c.textAlign = 'center';
       for (const feat of this.unions.features) {
         const outer = feat.polygons[0]?.outer;
         if (!outer || outer.length === 0) continue;
@@ -321,9 +396,22 @@ export class WorldMap {
           szSum += z;
         }
         const [tx, ty] = toScreen(sxSum / outer.length, szSum / outer.length);
-        c.fillText(feat.name, tx, ty);
+        tryDrawLabel(feat.name, tx, ty, '600 10px sans-serif', 'rgba(254, 243, 199, 0.9)', 'center');
       }
-      c.textAlign = 'left';
+    }
+
+    // 3. Verified POIs (collision-checked against Hero & Union labels)
+    for (const p of this.overview.pois) {
+      if (this.pixelsPerMeter < 0.08 && !discoveredIds.has(p.sourceId)) continue;
+      const [sx, sy] = toScreen(p.x, p.z);
+      if (sx < -20 || sx > vw + 20 || sy < -20 || sy > vh + 20) continue;
+      c.fillStyle = discoveredIds.has(p.sourceId) ? '#22c55e' : '#fbbf24';
+      c.beginPath();
+      c.arc(sx, sy, 3.2, 0, Math.PI * 2);
+      c.fill();
+      if (this.pixelsPerMeter > 0.25) {
+        tryDrawLabel(p.name, sx + 6, sy + 4, '11px sans-serif', '#f8fafc');
+      }
     }
 
     // Player marker
@@ -370,6 +458,40 @@ export class WorldMap {
         c.stroke();
       }
     }
+  }
+
+  private async loadBasemap(baseUrl: string): Promise<void> {
+    try {
+      const res = await fetch(`${baseUrl}map-basemap-meta.json`);
+      if (!res.ok) return;
+      const meta = (await res.json()) as MapBasemapMeta;
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('basemap load error'));
+        el.src = `${baseUrl}${meta.file}`;
+      });
+      this.basemapMeta = meta;
+      this.basemapImg = img;
+    } catch {
+      // Optional basemap enhancement
+    }
+  }
+
+  private clampCenter(): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const halfW = (rect.width * 0.5) / this.pixelsPerMeter;
+    const halfH = (rect.height * 0.5) / this.pixelsPerMeter;
+    const minX = this.basemapMeta?.minGameX ?? -10500;
+    const maxX = this.basemapMeta?.maxGameX ?? 12500;
+    const minZ = this.basemapMeta?.minGameZ ?? -7500;
+    const maxZ = this.basemapMeta?.maxGameZ ?? 13000;
+    const loX = minX + Math.min(halfW, (maxX - minX) * 0.5);
+    const hiX = maxX - Math.min(halfW, (maxX - minX) * 0.5);
+    const loZ = minZ + Math.min(halfH, (maxZ - minZ) * 0.5);
+    const hiZ = maxZ - Math.min(halfH, (maxZ - minZ) * 0.5);
+    this.centerX = Math.max(loX, Math.min(hiX, this.centerX));
+    this.centerZ = Math.max(loZ, Math.min(hiZ, this.centerZ));
   }
 
   private resizeCanvas(): void {

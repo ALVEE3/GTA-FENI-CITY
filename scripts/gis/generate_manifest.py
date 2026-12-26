@@ -82,6 +82,7 @@ def main() -> int:
             "© OpenStreetMap contributors (ODbL 1.0)",
             "Local Government Engineering Department (LGED) via HDX (legacy HR.info terms — rural roads, education & health POIs)",
             "Copernicus DEM GLO-30 — WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH",
+            "ESA WorldCover 10m 2021 v200 © ESA (CC BY 4.0) — satellite land cover, tree cover & missing water fill",
         ],
     }
 

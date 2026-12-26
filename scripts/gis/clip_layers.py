@@ -26,6 +26,12 @@ LAYERS = [
     ("lamps_utm.gpkg", "lamps_clipped.gpkg"),
     ("pois_utm.gpkg", "pois_clipped.gpkg"),
     ("places_utm.gpkg", "places_clipped.gpkg"),
+    ("power_towers_utm.gpkg", "power_towers_clipped.gpkg"),
+    ("chimneys_utm.gpkg", "chimneys_clipped.gpkg"),
+    ("rail_platforms_utm.gpkg", "rail_platforms_clipped.gpkg"),
+    ("level_crossings_utm.gpkg", "level_crossings_clipped.gpkg"),
+    ("bus_stops_utm.gpkg", "bus_stops_clipped.gpkg"),
+    ("historic_sites_utm.gpkg", "historic_sites_clipped.gpkg"),
 ]
 
 

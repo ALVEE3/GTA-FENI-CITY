@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "worldVersion": "0.2.0-full-upazila",
-  "generatedAt": "2026-12-24T22:47:10+00:00",
+  "generatedAt": "2026-12-26T20:45:35+00:00",
   "projectId": "feni-sadar",
   "projectName": "Feni Sadar — Real-World 1:1 Open-World",
   "coverage": {
@@ -108,13 +108,20 @@
       "buildingsVerifiedHeight": 4,
       "buildingsLevelsEstimated": 266,
       "buildingsClassEstimated": 78699,
-      "waterPolys": 1004,
+      "waterPolys": 1450,
+      "waterWorldcoverExtra": 295,
       "waterways": 497,
-      "landuse": 860,
+      "landuse": 867,
       "trees": 381,
       "barriers": 0,
       "lamps": 0,
-      "pois": 358
+      "pois": 358,
+      "powerTowers": 393,
+      "chimneys": 10,
+      "railPlatforms": 4,
+      "levelCrossings": 162,
+      "busStops": 27,
+      "historicSites": 10
     }
   },
   "boundaries": {
@@ -132,6 +139,7 @@
     "geoBoundaries BGD ADM3 & ADM4 (BBS / OCHA ROAP, CC BY 3.0 IGO)",
     "© OpenStreetMap contributors (ODbL 1.0)",
     "Local Government Engineering Department (LGED) via HDX (legacy HR.info terms — rural roads, education & health POIs)",
-    "Copernicus DEM GLO-30 — WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH"
+    "Copernicus DEM GLO-30 — WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH",
+    "ESA WorldCover 10m 2021 v200 © ESA (CC BY 4.0) — satellite land cover, tree cover & missing water fill"
   ]
 }

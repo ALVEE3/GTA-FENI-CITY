@@ -27,7 +27,8 @@
   "widthSourceCounts": {
     "estimated_from_class": 6587,
     "verified_lged_crestwidth": 182,
-    "estimated_from_lanes": 78
+    "estimated_from_lanes": 76,
+    "verified_published_spec_mohipal_6lane": 2
   },
   "graphNodes": 84544,
   "connectedComponents": 176,

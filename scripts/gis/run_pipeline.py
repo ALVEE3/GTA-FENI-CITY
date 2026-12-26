@@ -16,6 +16,7 @@ STEPS = [
     ("clip_layers.py", HERE / "clip_layers.py"),
     ("merge_lged.py", HERE / "merge_lged.py"),
     ("process_dem.py", HERE / "process_dem.py"),
+    ("process_worldcover.py", HERE / "process_worldcover.py"),
     ("export_chunks.py", HERE / "export_chunks.py"),
     ("generate_manifest.py", HERE / "generate_manifest.py"),
     ("render_preview.py", HERE / "render_preview.py"),

@@ -4,12 +4,15 @@ import type { Scene } from '@babylonjs/core/scene';
 import { BuildingManager } from './BuildingManager';
 import { ChunkLoader } from './ChunkLoader';
 import { worldToChunk } from './GeoCoordinates';
+import { InfraManager } from './InfraManager';
+import { LandmarkArchitecture } from './LandmarkArchitecture';
 import { LandmarkManager } from './LandmarkManager';
 import { RoadManager } from './RoadManager';
 import { TerrainManager } from './TerrainManager';
 import type { BuildingCollider, ChunkData, ChunkIndex, TerrainIndex, WorldManifest } from './types';
 import { VegetationManager } from './VegetationManager';
 import { WaterManager } from './WaterManager';
+import type { WorldCoverSampler } from './WorldCoverSampler';
 
 interface ActiveVectorChunk {
   key: string;
@@ -34,6 +37,9 @@ export class WorldManager {
   readonly water: WaterManager;
   readonly vegetation: VegetationManager;
   readonly landmarks: LandmarkManager;
+  readonly infra: InfraManager;
+  readonly heroArchitecture: LandmarkArchitecture;
+  private readonly worldCover: WorldCoverSampler | null;
 
   private readonly baseUrl: string;
   private readonly chunkSize: number;
@@ -57,24 +63,28 @@ export class WorldManager {
     terrainIndex: TerrainIndex,
     chunkIndex: ChunkIndex,
     shadowGenerator: ShadowGenerator | null,
-    vegetationDensity: number
+    vegetationDensity: number,
+    worldCover: WorldCoverSampler | null = null
   ) {
     this.baseUrl = baseUrl;
     this.manifest = manifest;
     this.chunkSize = manifest.chunks.chunkSizeMeters;
     this.shadowGenerator = shadowGenerator;
     this.vegetationDensity = vegetationDensity;
+    this.worldCover = worldCover;
 
     for (const c of chunkIndex.chunks) {
       this.chunkIndexMap.set(c.key, c.file);
     }
 
-    this.terrain = new TerrainManager(scene, baseUrl, terrainIndex);
+    this.terrain = new TerrainManager(scene, baseUrl, terrainIndex, worldCover);
     this.roads = new RoadManager(scene);
     this.buildings = new BuildingManager(scene);
     this.water = new WaterManager(scene);
     this.vegetation = new VegetationManager(scene);
     this.landmarks = new LandmarkManager(scene);
+    this.infra = new InfraManager(scene);
+    this.heroArchitecture = new LandmarkArchitecture(scene, manifest.coordinateSystem.origin, this.chunkSize);
     this.vectorLoader = new ChunkLoader<ChunkData | null>(3, 48);
   }
 
@@ -303,6 +313,8 @@ export class WorldManager {
     }
     this.activeChunks.clear();
     this.landmarks.dispose();
+    this.heroArchitecture.dispose();
+    this.infra.dispose();
     this.vegetation.dispose();
     this.water.dispose();
     this.buildings.dispose();
@@ -377,7 +389,7 @@ export class WorldManager {
       key,
       data.buildings,
       this.shadowGenerator,
-      (x, z) => roadBuilt.isNearRoad(x, z, -0.2, true)
+      (x, z) => roadBuilt.isNearRoad(x, z, -0.35, false)
     );
     meshes.push(...bldgBuilt.meshes);
 
@@ -389,7 +401,8 @@ export class WorldManager {
       bldgBuilt.colliders,
       roadBuilt.isNearRoad,
       waterBuilt.isInWater,
-      this.vegetationDensity
+      this.vegetationDensity,
+      this.worldCover
     );
     if (this.shadowGenerator) {
       for (const vm of vegMeshes) {
@@ -397,6 +410,25 @@ export class WorldManager {
       }
     }
     meshes.push(...vegMeshes);
+
+    const infraMeshes = this.infra.buildChunkInfra(
+      key,
+      this.terrain,
+      data.powerTowers,
+      data.chimneys,
+      data.railPlatforms,
+      data.levelCrossings,
+      data.busStops
+    );
+    if (this.shadowGenerator) {
+      for (const im of infraMeshes) {
+        if (im.metadata?.castShadow) this.shadowGenerator.addShadowCaster(im);
+      }
+    }
+    meshes.push(...infraMeshes);
+
+    const heroMeshes = this.heroArchitecture.buildForChunk(key, this.terrain, this.shadowGenerator);
+    meshes.push(...heroMeshes);
 
     const addedLms = this.landmarks.addChunkPois(key, data.pois, this.terrain);
 

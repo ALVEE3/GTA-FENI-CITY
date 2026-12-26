@@ -121,11 +121,12 @@ def main() -> int:
     grid_n = int(cfg["terrainGridSize"])
     slice_half = float(cfg["verticalSlice"]["halfExtentMeters"])
 
-    # Clean output directory (preserve provenance written next)
-    if runtime_dir.exists():
-        shutil.rmtree(runtime_dir)
+    # Clean generated vector/terrain chunk directories while preserving WorldCover raster outputs
     for sub in ("boundaries", "terrain/chunks", "chunks", "provenance"):
-        (runtime_dir / sub).mkdir(parents=True, exist_ok=True)
+        sub_path = runtime_dir / sub
+        if sub_path.exists():
+            shutil.rmtree(sub_path)
+        sub_path.mkdir(parents=True, exist_ok=True)
 
     # 1. Boundaries
     _export_boundary(inter_dir / "boundary_upazila.gpkg", runtime_dir / "boundaries/upazila.json", origin, "Feni Sadar Upazila (HDX COD-AB)")
@@ -223,6 +224,18 @@ def main() -> int:
     roads_gdf = gpd.read_file(roads_file)
     rails_gdf = gpd.read_file(inter_dir / "rails_clipped.gpkg")
     water_gdf = gpd.read_file(inter_dir / "water_polys_clipped.gpkg")
+    if "source" not in water_gdf.columns:
+        water_gdf["source"] = "osm"
+    wc_water_path = inter_dir / "water_worldcover_extra.gpkg"
+    wc_water_added = 0
+    if wc_water_path.exists():
+        wc_wat = gpd.read_file(wc_water_path)
+        if not wc_wat.empty:
+            wc_water_added = len(wc_wat)
+            water_gdf = gpd.GeoDataFrame(
+                gpd.pd.concat([water_gdf, wc_wat], ignore_index=True),
+                crs=cfg["targetCrs"],
+            )
     waterways_gdf = gpd.read_file(inter_dir / "waterways_clipped.gpkg")
     buildings_gdf = gpd.read_file(inter_dir / "buildings_clipped.gpkg")
     landuse_gdf = gpd.read_file(inter_dir / "landuse_clipped.gpkg")
@@ -231,6 +244,13 @@ def main() -> int:
     lamps_gdf = gpd.read_file(inter_dir / "lamps_clipped.gpkg")
     pois_gdf = gpd.read_file(pois_file)
     places_gdf = gpd.read_file(inter_dir / "places_clipped.gpkg")
+    empty_gdf = gpd.GeoDataFrame({"sourceId": []}, geometry=gpd.GeoSeries([], crs=cfg["targetCrs"]), crs=cfg["targetCrs"])
+    power_towers_gdf = gpd.read_file(inter_dir / "power_towers_clipped.gpkg") if (inter_dir / "power_towers_clipped.gpkg").exists() else empty_gdf
+    chimneys_gdf = gpd.read_file(inter_dir / "chimneys_clipped.gpkg") if (inter_dir / "chimneys_clipped.gpkg").exists() else empty_gdf
+    rail_platforms_gdf = gpd.read_file(inter_dir / "rail_platforms_clipped.gpkg") if (inter_dir / "rail_platforms_clipped.gpkg").exists() else empty_gdf
+    level_crossings_gdf = gpd.read_file(inter_dir / "level_crossings_clipped.gpkg") if (inter_dir / "level_crossings_clipped.gpkg").exists() else empty_gdf
+    bus_stops_gdf = gpd.read_file(inter_dir / "bus_stops_clipped.gpkg") if (inter_dir / "bus_stops_clipped.gpkg").exists() else empty_gdf
+    historic_sites_gdf = gpd.read_file(inter_dir / "historic_sites_clipped.gpkg") if (inter_dir / "historic_sites_clipped.gpkg").exists() else empty_gdf
 
     # 4. Overview vectors for in-game map (full Upazila + buffer)
     major_classes = {"national_highway", "national_highway_link", "regional_highway", "regional_highway_link", "zila_road", "zila_road_link", "upazila_road", "upazila_road_link"}
@@ -257,7 +277,7 @@ def main() -> int:
             })
     ov_water = []
     for _, row in water_gdf.iterrows():
-        if row.geometry.area < 400.0:
+        if row.geometry.area < 300.0:
             continue
         for poly in _extract_poly_rings(row.geometry, origin):
             ov_water.append({
@@ -265,6 +285,16 @@ def main() -> int:
                 "n": str(row["name"]) if row["name"] is not None else None,
                 "u": bool(row["inUpazila"]),
                 "outer": poly["outer"],
+            })
+    ov_waterways = []
+    for _, row in waterways_gdf.iterrows():
+        for seg in _extract_lines(row.geometry, origin):
+            ov_waterways.append({
+                "id": str(row["sourceId"]),
+                "wt": str(row["waterwayType"]),
+                "w": float(row["widthM"]),
+                "n": str(row["name"]) if row["name"] is not None else None,
+                "p": seg,
             })
     ov_pois = []
     # Deduplicate named POIs with identical name+location within ~5 m
@@ -333,6 +363,12 @@ def main() -> int:
     bar_sindex = barriers_gdf.sindex if not barriers_gdf.empty else None
     l_sindex = lamps_gdf.sindex if not lamps_gdf.empty else None
     p_sindex = pois_gdf.sindex if not pois_gdf.empty else None
+    pt_sindex = power_towers_gdf.sindex if not power_towers_gdf.empty else None
+    ch_sindex = chimneys_gdf.sindex if not chimneys_gdf.empty else None
+    rp_sindex = rail_platforms_gdf.sindex if not rail_platforms_gdf.empty else None
+    lc_sindex = level_crossings_gdf.sindex if not level_crossings_gdf.empty else None
+    bs_sindex = bus_stops_gdf.sindex if not bus_stops_gdf.empty else None
+    hs_sindex = historic_sites_gdf.sindex if not historic_sites_gdf.empty else None
 
     slice_chunks_meta: list[dict[str, Any]] = []
     slice_totals = {
@@ -345,12 +381,19 @@ def main() -> int:
         "buildingsLevelsEstimated": 0,
         "buildingsClassEstimated": 0,
         "waterPolys": 0,
+        "waterWorldcoverExtra": wc_water_added,
         "waterways": 0,
         "landuse": 0,
         "trees": 0,
         "barriers": 0,
         "lamps": 0,
         "pois": 0,
+        "powerTowers": 0,
+        "chimneys": 0,
+        "railPlatforms": 0,
+        "levelCrossings": 0,
+        "busStops": 0,
+        "historicSites": 0,
     }
 
     for cz in range(scz_min, scz_max + 1):
@@ -533,7 +576,56 @@ def main() -> int:
                             "z": z,
                         })
 
-            if not (c_roads or c_rails or c_buildings or c_water or c_waterways or c_landuse or c_trees or c_barriers or c_lamps or c_pois):
+            c_power_towers = []
+            if pt_sindex is not None:
+                cand = power_towers_gdf.iloc[list(pt_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    c_power_towers = [_xy_to_game(pt.x, pt.y, origin) for pt in cand[cand.geometry.within(cbox)].geometry]
+
+            c_chimneys = []
+            if ch_sindex is not None:
+                cand = chimneys_gdf.iloc[list(ch_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    c_chimneys = [_xy_to_game(pt.x, pt.y, origin) for pt in cand[cand.geometry.within(cbox)].geometry]
+
+            c_rail_platforms = []
+            if rp_sindex is not None:
+                cand = rail_platforms_gdf.iloc[list(rp_sindex.intersection(cbox_pad.bounds))]
+                if not cand.empty:
+                    for _, row in gpd.clip(cand, gpd.GeoSeries([cbox_pad], crs=cfg["targetCrs"])).iterrows():
+                        g = row.geometry
+                        if g.geom_type in ("Polygon", "MultiPolygon"):
+                            for pr in _extract_poly_rings(g, origin):
+                                c_rail_platforms.append({"id": str(row["sourceId"]), "type": "poly", "outer": pr["outer"]})
+                        else:
+                            for seg in _extract_lines(g, origin):
+                                c_rail_platforms.append({"id": str(row["sourceId"]), "type": "line", "p": seg})
+
+            c_level_crossings = []
+            if lc_sindex is not None:
+                cand = level_crossings_gdf.iloc[list(lc_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    c_level_crossings = [_xy_to_game(pt.x, pt.y, origin) for pt in cand[cand.geometry.within(cbox)].geometry]
+
+            c_bus_stops = []
+            if bs_sindex is not None:
+                cand = bus_stops_gdf.iloc[list(bs_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    for _, row in cand[cand.geometry.within(cbox)].iterrows():
+                        pt = row.geometry
+                        pos2 = _xy_to_game(pt.x, pt.y, origin)
+                        c_bus_stops.append({"p": pos2, "n": str(row["name"]) if row.get("name") is not None else None, "k": str(row.get("kind", "bus_stop"))})
+
+            c_historic = []
+            if hs_sindex is not None:
+                cand = historic_sites_gdf.iloc[list(hs_sindex.intersection(cbox.bounds))]
+                if not cand.empty:
+                    for _, row in cand[cand.geometry.within(cbox)].iterrows():
+                        pt = row.geometry
+                        pos2 = _xy_to_game(pt.x, pt.y, origin)
+                        c_historic.append({"p": pos2, "k": str(row.get("kind", "historic")), "n": str(row["name"]) if row.get("name") is not None else None})
+
+            if not (c_roads or c_rails or c_buildings or c_water or c_waterways or c_landuse or c_trees or c_barriers or c_lamps or c_pois or c_power_towers or c_chimneys or c_rail_platforms or c_level_crossings or c_bus_stops or c_historic):
                 continue
 
             key = f"{cx}_{cz}"
@@ -553,6 +645,12 @@ def main() -> int:
                 "barriers": c_barriers,
                 "lamps": c_lamps,
                 "pois": c_pois,
+                "powerTowers": c_power_towers,
+                "chimneys": c_chimneys,
+                "railPlatforms": c_rail_platforms,
+                "levelCrossings": c_level_crossings,
+                "busStops": c_bus_stops,
+                "historicSites": c_historic,
             }
             write_json(runtime_dir / f"chunks/{key}.json", chunk_payload, indent=None)
 
@@ -566,6 +664,12 @@ def main() -> int:
             slice_totals["barriers"] += len(c_barriers)
             slice_totals["lamps"] += len(c_lamps)
             slice_totals["pois"] += len(c_pois)
+            slice_totals["powerTowers"] += len(c_power_towers)
+            slice_totals["chimneys"] += len(c_chimneys)
+            slice_totals["railPlatforms"] += len(c_rail_platforms)
+            slice_totals["levelCrossings"] += len(c_level_crossings)
+            slice_totals["busStops"] += len(c_bus_stops)
+            slice_totals["historicSites"] += len(c_historic)
 
             slice_chunks_meta.append({
                 "key": key,
@@ -600,6 +704,7 @@ def main() -> int:
         "majorRoads": ov_roads,
         "rails": ov_rails,
         "water": ov_water,
+        "waterways": ov_waterways,
         "pois": ov_pois,
         "places": ov_places,
     }
@@ -614,6 +719,7 @@ def main() -> int:
             "majorRoads": len(ov_roads),
             "rails": len(ov_rails),
             "water": len(ov_water),
+            "waterways": len(ov_waterways),
             "pois": len(ov_pois),
             "places": len(ov_places),
         },

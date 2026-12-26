@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-12-26T20:42:51+00:00",
+  "source": "ESA WorldCover 10m 2021 v200 (CC BY 4.0, tile N21E090)",
+  "file": "terrain/worldcover.png",
+  "encoding": "grayscale_png_pixel_equals_esa_class_code",
+  "classes": {
+    "10": "Tree cover",
+    "20": "Shrubland",
+    "30": "Grassland",
+    "40": "Cropland",
+    "50": "Built-up",
+    "60": "Bare / sparse vegetation",
+    "80": "Permanent water bodies",
+    "90": "Herbaceous wetland"
+  },
+  "width": 2351,
+  "height": 2037,
+  "pixelSizeMeters": 10.0,
+  "minGameX": -10694.96,
+  "maxGameX": 12815.04,
+  "minGameZ": -7258.73,
+  "maxGameZ": 13111.27,
+  "extraWaterPolysAdded": 295,
+  "extraWaterAreaHa": 182.12,
+  "pngBytes": 283322
+}

@@ -43,6 +43,9 @@ export class RoadManager {
   private readonly unpavedMat: PBRMaterial;
   private readonly railMat: PBRMaterial;
   private readonly concreteMat: PBRMaterial;
+  private readonly lampPoleMat: PBRMaterial;
+  private readonly lampGlowMat: PBRMaterial;
+  private readonly steelTrussMat: PBRMaterial;
 
   constructor(scene: Scene) {
     this.scene = scene;
@@ -84,18 +87,34 @@ export class RoadManager {
     this.unpavedMat.zOffset = -2;
 
     this.railMat = new PBRMaterial('railBallastMat', scene);
-    this.railMat.albedoColor = new Color3(0.36, 0.34, 0.32);
-    this.railMat.roughness = 0.93;
-    this.railMat.metallic = 0.12;
+    this.railMat.albedoTexture = this.createRailTexture();
+    this.railMat.roughness = 0.88;
+    this.railMat.metallic = 0.28;
     this.railMat.backFaceCulling = false;
     this.railMat.zOffset = -7;
 
     this.concreteMat = new PBRMaterial('bridgeConcreteMat', scene);
-    this.concreteMat.albedoColor = new Color3(0.73, 0.72, 0.69);
-    this.concreteMat.roughness = 0.85;
+    this.concreteMat.albedoColor = new Color3(0.76, 0.75, 0.72);
+    this.concreteMat.roughness = 0.84;
     this.concreteMat.metallic = 0.0;
     this.concreteMat.backFaceCulling = false;
     this.concreteMat.twoSidedLighting = true;
+
+    this.lampPoleMat = new PBRMaterial('flyoverLampPoleMat', scene);
+    this.lampPoleMat.albedoColor = new Color3(0.45, 0.48, 0.52);
+    this.lampPoleMat.roughness = 0.5;
+    this.lampPoleMat.metallic = 0.75;
+
+    this.lampGlowMat = new PBRMaterial('flyoverLampGlowMat', scene);
+    this.lampGlowMat.albedoColor = new Color3(1.0, 0.96, 0.8);
+    this.lampGlowMat.emissiveColor = new Color3(0.95, 0.88, 0.6);
+    this.lampGlowMat.roughness = 0.25;
+
+    this.steelTrussMat = new PBRMaterial('footbridgeSteelMat', scene);
+    this.steelTrussMat.albedoColor = new Color3(0.18, 0.44, 0.68);
+    this.steelTrussMat.roughness = 0.52;
+    this.steelTrussMat.metallic = 0.6;
+    this.steelTrussMat.backFaceCulling = false;
   }
 
   buildChunkRoads(
@@ -119,14 +138,18 @@ export class RoadManager {
     const unpavedBuf = mkBuf();
     const railBuf = mkBuf();
     const concreteBuf = mkBuf();
+    const lampPoleBuf = mkBuf();
+    const lampGlowBuf = mkBuf();
+    const footTrussBuf = mkBuf();
 
     const roadSegsForQuery: Array<{
       a: Vec2;
       b: Vec2;
       halfW: number;
-      liftA: number;
-      liftB: number;
+      yA: number;
+      yB: number;
       isMajor: boolean;
+      isPaved: boolean;
     }> = [];
     const nodeMap = new Map<
       string,
@@ -206,6 +229,8 @@ export class RoadManager {
     for (let rIdx = 0; rIdx < roads.length; rIdx++) {
       const r = roads[rIdx];
       if (r.p.length < 2) continue;
+      // Skip legacy shifted LGED national highway duplicates (e.g. running across Muhuri River water 170 m south of N1)
+      if (r.source === 'lged' && r.c === 'national_highway') continue;
       const isMajor =
         r.c === 'national_highway' ||
         r.c === 'national_highway_link' ||
@@ -213,11 +238,37 @@ export class RoadManager {
         r.c === 'zila_road';
       const isUnpaved =
         r.sf === 'unpaved' || r.sf === 'dirt' || r.sf === 'earth' || r.sf === 'ground' || r.c === 'village_track' || r.c === 'path';
+      const isMohipalFlyover = r.id === 'osm:way/1110572038' || r.id === 'osm:way/1110572039';
+      const isPedBridge = Boolean(r.br) && (r.c === 'path' || r.c === 'pedestrian_way');
+      // Only treat named highway overbridges (e.g. Lalpol Foot Over-bridge) as tall +5.3 m steel trusses;
+      // unnamed rural pedestrian canal bridges (like osm:way/1501829382 near Sharshadi) stay low (+0.95 m).
+      const isFootBridge = isPedBridge && Boolean(r.n && /over.?bridge/i.test(r.n));
+      // Compute raw polyline length so short local canal culverts sit realistically low (+0.75 m)
+      // instead of rising 5 m into the air with giant skybridge piers!
+      let rawLen = 0;
+      for (let i = 1; i < r.p.length; i++) {
+        rawLen += Math.hypot(r.p[i][0] - r.p[i - 1][0], r.p[i][1] - r.p[i - 1][1]);
+      }
+      const touchesBorder = isNearChunkBorder(r.p[0]) || isNearChunkBorder(r.p[r.p.length - 1]);
+      const isTallBridge =
+        Boolean(r.br) &&
+        !isPedBridge &&
+        (isMohipalFlyover || isMajor || rawLen >= 34 || touchesBorder);
       // Unpaved tracks sit below paved asphalt so dirt paths never visually slice across highways
       const baseLift = isUnpaved ? 0.08 : isMajor ? 0.16 : 0.12;
-      const bridgeLift = r.br ? 0.65 + Math.max(1, r.ly) * 4.5 : 0;
+      const bridgeLift = !r.br
+        ? 0
+        : isMohipalFlyover
+        ? 6.4
+        : isFootBridge
+        ? 5.3
+        : isPedBridge
+        ? 0.95
+        : isTallBridge
+        ? Math.min(5.2, 2.8 + Math.max(0, r.ly) * 1.4)
+        : 0.72;
       const fullLift = baseLift + bridgeLift;
-      const halfW = Math.max(1.25, r.w * 0.5);
+      const halfW = isMohipalFlyover ? 5.9 : Math.max(1.25, r.w * 0.5);
 
       const sampled = this.subdivideLine(r.p, 5.5);
       const cumDist: number[] = [0];
@@ -227,16 +278,20 @@ export class RoadManager {
       const totalLen = cumDist[cumDist.length - 1] || 1;
 
       const isVehBridge = Boolean(r.br) && bridgeLift >= 2.0 && r.w >= 4.0;
-      const freeStart = isVehBridge && !isBridgeEndConnected(rIdx, r.p[0]);
-      const freeEnd = isVehBridge && !isBridgeEndConnected(rIdx, r.p[r.p.length - 1]);
-      const rampLen = freeStart && freeEnd ? Math.min(72, totalLen * 0.45) : Math.min(75, totalLen);
+      const freeStart = (isVehBridge || isFootBridge) && !isBridgeEndConnected(rIdx, r.p[0]);
+      const freeEnd = (isVehBridge || isFootBridge) && !isBridgeEndConnected(rIdx, r.p[r.p.length - 1]);
+      const rampLen = isFootBridge
+        ? Math.min(12, totalLen * 0.25)
+        : freeStart && freeEnd
+        ? Math.min(72, totalLen * 0.45)
+        : Math.min(75, totalLen);
 
       const smoothstep = (t: number) => {
         const c = Math.max(0, Math.min(1, t));
         return c * c * (3 - 2 * c);
       };
       const liftAtDist = (d: number): number => {
-        if (!isVehBridge) return fullLift;
+        if (!isVehBridge && !isFootBridge) return fullLift;
         let factor = 1.0;
         if (freeStart) factor = Math.min(factor, smoothstep(d / Math.max(1, rampLen)));
         if (freeEnd) factor = Math.min(factor, smoothstep((totalLen - d) / Math.max(1, rampLen)));
@@ -244,12 +299,38 @@ export class RoadManager {
       };
 
       const lifts = cumDist.map(liftAtDist);
-      const targetBuf = isUnpaved ? unpavedBuf : isMajor ? hwyBuf : localBuf;
-      this.appendRoadRibbon(sampled, halfW, lifts, terrain, targetBuf, Boolean(r.br));
+      // Compute ABSOLUTE world Y along bridges by spanning level between bank endpoints
+      // (prevents decks from sagging/diving into deep DEM riverbeds like Muhuri Setu!)
+      const startGroundY = terrain.sampleHeight(r.p[0][0], r.p[0][1]);
+      const endGroundY = terrain.sampleHeight(r.p[r.p.length - 1][0], r.p[r.p.length - 1][1]);
+      const spanDeckY = Math.max(startGroundY, endGroundY);
+      const absYs: number[] = sampled.map((pt, idx) => {
+        if (!isVehBridge && !isFootBridge) {
+          return terrain.sampleHeight(pt[0], pt[1]) + lifts[idx];
+        }
+        const t = cumDist[idx] / totalLen;
+        const groundHere = terrain.sampleHeight(pt[0], pt[1]);
+        const bankLine = startGroundY + (endGroundY - startGroundY) * t;
+        // Rise smoothly from exact endpoint bank ground to elevated span above water/valley
+        const endBlend = smoothstep(Math.min(t, 1 - t) * 4.0);
+        const baseline = bankLine * (1 - endBlend) + Math.max(bankLine, spanDeckY) * endBlend;
+        return Math.max(groundHere + baseLift, baseline + lifts[idx]);
+      });
 
-      if (r.br && bridgeLift >= 2.0) {
+      const targetBuf = isUnpaved ? unpavedBuf : isMajor ? hwyBuf : localBuf;
+      this.appendRoadRibbon(sampled, halfW, lifts, terrain, targetBuf, Boolean(r.br), isVehBridge || isFootBridge ? absYs : undefined);
+
+      if (isFootBridge) {
+        this.appendFootbridgeTruss(sampled, halfW, lifts, terrain, footTrussBuf, absYs);
+      } else if (r.br && bridgeLift >= 2.0) {
         // Continuous sloped concrete box-girder soffit + sloped parapet walls + centered piers w/ footings
-        this.appendContinuousBridgeStructure(sampled, halfW, lifts, baseLift, terrain, concreteBuf);
+        this.appendContinuousBridgeStructure(sampled, halfW, lifts, baseLift, terrain, concreteBuf, isMohipalFlyover, absYs);
+        if (isMohipalFlyover) {
+          this.appendFlyoverLamps(sampled, halfW, lifts, terrain, lampPoleBuf, lampGlowBuf, absYs);
+        }
+      } else if (r.br && bridgeLift > 0.3) {
+        // Realistic low concrete slab culvert with short parapet curbs (zero giant piers!)
+        this.appendLowCulvertCurbs(sampled, halfW, lifts, terrain, concreteBuf);
       } else if (!isUnpaved && r.w >= 4.0) {
         // Sloped earthen apron hugging the grass smoothly instead of a steep vertical slab
         this.appendSlopedShoulderApron(sampled, halfW, baseLift - 0.03, terrain, shoulderBuf);
@@ -259,17 +340,27 @@ export class RoadManager {
         touchNode(rIdx, r.p[i], halfW, fullLift, !isUnpaved, Boolean(r.br), i === 0 || i === r.p.length - 1);
       }
 
-      // Compute original polyline cumulative distances for accurate ramp surface height queries
+      // Compute original polyline heights for accurate surface & ramp collision queries
       let origDist = 0;
+      const sampleAbsYAt = (d: number): number => {
+        if (!isVehBridge && !isFootBridge) return 0;
+        const t = Math.max(0, Math.min(1, d / totalLen));
+        const bankLine = startGroundY + (endGroundY - startGroundY) * t;
+        const endBlend = smoothstep(Math.min(t, 1 - t) * 4.0);
+        return (bankLine * (1 - endBlend) + Math.max(bankLine, spanDeckY) * endBlend) + liftAtDist(d);
+      };
       for (let i = 0; i < r.p.length - 1; i++) {
         const segLen = Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][1] - r.p[i][1]);
+        const yA = isVehBridge || isFootBridge ? Math.max(terrain.sampleHeight(r.p[i][0], r.p[i][1]) + baseLift, sampleAbsYAt(origDist)) : terrain.sampleHeight(r.p[i][0], r.p[i][1]) + fullLift;
+        const yB = isVehBridge || isFootBridge ? Math.max(terrain.sampleHeight(r.p[i + 1][0], r.p[i + 1][1]) + baseLift, sampleAbsYAt(origDist + segLen)) : terrain.sampleHeight(r.p[i + 1][0], r.p[i + 1][1]) + fullLift;
         roadSegsForQuery.push({
           a: r.p[i],
           b: r.p[i + 1],
           halfW,
-          liftA: liftAtDist(origDist),
-          liftB: liftAtDist(origDist + segLen),
+          yA,
+          yB,
           isMajor,
+          isPaved: !isUnpaved,
         });
         origDist += segLen;
       }
@@ -310,11 +401,20 @@ export class RoadManager {
       meshes.push(bm);
       shadowMeshes.push(bm);
     }
+    if (footTrussBuf.idx.length > 0) {
+      const fm = this.finalizeMesh(`footbridge_${chunkKey}`, footTrussBuf, this.steelTrussMat);
+      meshes.push(fm);
+      shadowMeshes.push(fm);
+    }
+    if (lampPoleBuf.idx.length > 0) meshes.push(this.finalizeMesh(`flyover_poles_${chunkKey}`, lampPoleBuf, this.lampPoleMat));
+    if (lampGlowBuf.idx.length > 0) meshes.push(this.finalizeMesh(`flyover_glow_${chunkKey}`, lampGlowBuf, this.lampGlowMat));
 
     const isNearRoad = (x: number, z: number, pad = 2.0, majorOnly = false): boolean => {
       for (const s of roadSegsForQuery) {
         if (majorOnly && !s.isMajor) continue;
+        if (pad < 0 && !s.isPaved) continue;
         const thresh = s.halfW + pad;
+        if (thresh <= 0) continue;
         if (distPointToSegSq(x, z, s.a[0], s.a[1], s.b[0], s.b[1]) <= thresh * thresh) return true;
       }
       return false;
@@ -330,7 +430,7 @@ export class RoadManager {
         const cx = s.a[0] + t * dx;
         const cz = s.a[1] + t * dz;
         if ((x - cx) ** 2 + (z - cz) ** 2 <= (s.halfW + 0.4) ** 2) {
-          const h = terrain.sampleHeight(x, z) + s.liftA + (s.liftB - s.liftA) * t;
+          const h = s.yA + (s.yB - s.yA) * t;
           if (best === null || h > best) best = h;
         }
       }
@@ -347,8 +447,11 @@ export class RoadManager {
     this.localRoadMat.dispose(true, true);
     this.shoulderMat.dispose();
     this.unpavedMat.dispose();
-    this.railMat.dispose();
+    this.railMat.dispose(true, true);
     this.concreteMat.dispose();
+    this.lampPoleMat.dispose();
+    this.lampGlowMat.dispose();
+    this.steelTrussMat.dispose();
   }
 
   private subdivideLine(pts: Vec2[], maxStepM: number): Vec2[] {
@@ -389,7 +492,8 @@ export class RoadManager {
     yLifts: number[],
     terrain: TerrainManager,
     buf: GeomBuf,
-    isBridge: boolean
+    isBridge: boolean,
+    absYs?: number[]
   ): void {
     const norms = this.getMiterNormals(pts);
     const base = buf.pos.length / 3;
@@ -405,7 +509,7 @@ export class RoadManager {
       const rz = cz + nz * halfW;
 
       const yLift = yLifts[i];
-      const cy = terrain.sampleHeight(cx, cz) + yLift;
+      const cy = absYs ? absYs[i] : terrain.sampleHeight(cx, cz) + yLift;
       const ly = isBridge ? cy : Math.max(cy - 0.04, terrain.sampleHeight(lx, lz) + yLift);
       const ry = isBridge ? cy : Math.max(cy - 0.04, terrain.sampleHeight(rx, rz) + yLift);
 
@@ -476,13 +580,105 @@ export class RoadManager {
     buf.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
+  private appendLowCulvertCurbs(
+    pts: Vec2[],
+    halfW: number,
+    yLifts: number[],
+    terrain: TerrainManager,
+    buf: GeomBuf
+  ): void {
+    const norms = this.getMiterNormals(pts);
+    const curbW = 0.28;
+    const curbH = 0.65;
+    for (const side of [-1, 1]) {
+      const inOff = halfW * side;
+      const outOff = (halfW + curbW) * side;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, z0] = pts[i];
+        const [x1, z1] = pts[i + 1];
+        const [nx0, nz0] = norms[i];
+        const [nx1, nz1] = norms[i + 1];
+        const y0b = terrain.sampleHeight(x0, z0) - 0.15;
+        const y0t = terrain.sampleHeight(x0, z0) + yLifts[i] + curbH;
+        const y1b = terrain.sampleHeight(x1, z1) - 0.15;
+        const y1t = terrain.sampleHeight(x1, z1) + yLifts[i + 1] + curbH;
+        const ix0 = x0 + nx0 * inOff;
+        const iz0 = z0 + nz0 * inOff;
+        const ox0 = x0 + nx0 * outOff;
+        const oz0 = z0 + nz0 * outOff;
+        const ix1 = x1 + nx1 * inOff;
+        const iz1 = z1 + nz1 * inOff;
+        const ox1 = x1 + nx1 * outOff;
+        const oz1 = z1 + nz1 * outOff;
+        this.appendBridgeQuad(buf, ix0, y0b, iz0, ix0, y0t, iz0, ix1, y1t, iz1, ix1, y1b, iz1, 0, i, 1, i + 1);
+        this.appendBridgeQuad(buf, ix0, y0t, iz0, ox0, y0t, oz0, ox1, y1t, oz1, ix1, y1t, iz1, 0, i, 1, i + 1);
+        this.appendBridgeQuad(buf, ox0, y0t, oz0, ox0, y0b, oz0, ox1, y1b, oz1, ox1, y1t, oz1, 0, i, 1, i + 1);
+      }
+    }
+  }
+
+  private appendFootbridgeTruss(
+    pts: Vec2[],
+    halfW: number,
+    yLifts: number[],
+    terrain: TerrainManager,
+    buf: GeomBuf,
+    absYs?: number[]
+  ): void {
+    const norms = this.getMiterNormals(pts);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, z0] = pts[i];
+        const [x1, z1] = pts[i + 1];
+        const [nx0, nz0] = norms[i];
+        const [nx1, nz1] = norms[i + 1];
+        const y0b = absYs ? absYs[i] : terrain.sampleHeight(x0, z0) + yLifts[i];
+        const y1b = absYs ? absYs[i + 1] : terrain.sampleHeight(x1, z1) + yLifts[i + 1];
+        const ox0 = x0 + nx0 * (halfW + 0.14) * side;
+        const oz0 = z0 + nz0 * (halfW + 0.14) * side;
+        const ox1 = x1 + nx1 * (halfW + 0.14) * side;
+        const oz1 = z1 + nz1 * (halfW + 0.14) * side;
+        this.appendBridgeQuad(buf, ox0, y0b, oz0, ox0, y0b + 1.5, oz0, ox1, y1b + 1.5, oz1, ox1, y1b, oz1, 0, i, 1, i + 1);
+      }
+    }
+  }
+
+  private appendFlyoverLamps(
+    pts: Vec2[],
+    halfW: number,
+    yLifts: number[],
+    terrain: TerrainManager,
+    poleBuf: GeomBuf,
+    glowBuf: GeomBuf,
+    absYs?: number[]
+  ): void {
+    const norms = this.getMiterNormals(pts);
+    let accum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) accum += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (accum < 34) continue;
+      accum = 0;
+      const [cx, cz] = pts[i];
+      const [nx, nz] = norms[i];
+      const baseY = absYs ? absYs[i] : terrain.sampleHeight(cx, cz) + yLifts[i];
+      const px = cx + nx * (halfW + 0.18);
+      const pz = cz + nz * (halfW + 0.18);
+      this.appendCylinder(px, pz, baseY + 0.4, baseY + 8.6, 0.11, 6, poleBuf);
+      // Horizontal overhang luminaire arm + warm LED lamp head
+      this.appendBoxAlongNormal(px - nx * 1.0, pz - nz * 1.0, nx, nz, 1.05, 0.08, baseY + 8.45, baseY + 8.6, poleBuf);
+      this.appendBoxAlongNormal(px - nx * 1.85, pz - nz * 1.85, nx, nz, 0.36, 0.18, baseY + 8.32, baseY + 8.46, glowBuf);
+    }
+  }
+
   private appendContinuousBridgeStructure(
     pts: Vec2[],
     halfW: number,
     yLifts: number[],
     baseLift: number,
     terrain: TerrainManager,
-    buf: GeomBuf
+    buf: GeomBuf,
+    isViaduct = false,
+    absYs?: number[]
   ): void {
     const norms = this.getMiterNormals(pts);
     const maxDeckThick = 1.05;
@@ -501,8 +697,8 @@ export class RoadManager {
       const elev1 = Math.max(0, yLifts[i + 1] - baseLift);
       const thick0 = Math.min(maxDeckThick, 0.14 + elev0 * 0.65);
       const thick1 = Math.min(maxDeckThick, 0.14 + elev1 * 0.65);
-      const dy0 = terrain.sampleHeight(x0, z0) + yLifts[i];
-      const dy1 = terrain.sampleHeight(x1, z1) + yLifts[i + 1];
+      const dy0 = absYs ? absYs[i] : terrain.sampleHeight(x0, z0) + yLifts[i];
+      const dy1 = absYs ? absYs[i + 1] : terrain.sampleHeight(x1, z1) + yLifts[i + 1];
       const by0 = dy0 - thick0;
       const by1 = dy1 - thick1;
 
@@ -536,9 +732,9 @@ export class RoadManager {
         const elev1 = Math.max(0, yLifts[i + 1] - baseLift);
         const ph0 = Math.min(maxParapetH, 0.22 + elev0 * 0.45);
         const ph1 = Math.min(maxParapetH, 0.22 + elev1 * 0.45);
-        const y0b = terrain.sampleHeight(x0, z0) + yLifts[i] - 0.05;
+        const y0b = (absYs ? absYs[i] : terrain.sampleHeight(x0, z0) + yLifts[i]) - 0.05;
         const y0t = y0b + ph0;
-        const y1b = terrain.sampleHeight(x1, z1) + yLifts[i + 1] - 0.05;
+        const y1b = (absYs ? absYs[i + 1] : terrain.sampleHeight(x1, z1) + yLifts[i + 1]) - 0.05;
         const y1t = y1b + ph1;
 
         const ix0 = x0 + nx0 * inOff;
@@ -569,15 +765,16 @@ export class RoadManager {
       const elev = Math.max(0, yLifts[i] - baseLift);
       const deckThick = Math.min(maxDeckThick, 0.14 + elev * 0.65);
       const groundY = terrain.sampleHeight(cx, cz);
-      const deckBotY = groundY + yLifts[i] - deckThick;
+      const deckTopY = absYs ? absYs[i] : groundY + yLifts[i];
+      const deckBotY = deckTopY - deckThick;
       if (deckBotY - groundY < 1.35) continue;
 
-      const r = Math.min(0.85, halfW * 0.2);
+      const r = isViaduct ? 1.15 : Math.min(0.85, halfW * 0.2);
       this.appendCylinder(cx, cz, groundY - 0.3, deckBotY + 0.05, r, 10, buf);
       // Footing plinth anchored solidly in grass
       this.appendBoxAlongNormal(cx, cz, nx, nz, r * 1.65, r * 1.65, groundY - 0.4, groundY + 0.45, buf);
       // Cap beam tucked strictly inside deck width (never pokes outside fascia)
-      this.appendBoxAlongNormal(cx, cz, nx, nz, Math.max(r * 1.3, halfW * 0.8), r * 1.15, deckBotY - 0.55, deckBotY + 0.06, buf);
+      this.appendBoxAlongNormal(cx, cz, nx, nz, Math.max(r * 1.3, halfW * 0.8), r * 1.15, deckBotY - (isViaduct ? 0.85 : 0.55), deckBotY + 0.06, buf);
     }
   }
 
@@ -699,6 +896,41 @@ export class RoadManager {
       ctx.fillRect(7, 0, 3.5, size);
       ctx.fillRect(size - 10.5, 0, 3.5, size);
     }
+    dt.update();
+    dt.wrapU = 1;
+    dt.wrapV = 1;
+    return dt;
+  }
+
+  private createRailTexture(): DynamicTexture {
+    const size = 256;
+    const dt = new DynamicTexture('railTex', { width: size, height: size }, this.scene, false);
+    const ctx = dt.getContext();
+    // Crushed stone ballast gravel bed
+    ctx.fillStyle = '#57534d';
+    ctx.fillRect(0, 0, size, size);
+    let seed = 8081;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 2800; i++) {
+      const c = Math.floor(68 + rand() * 38);
+      ctx.fillStyle = `rgb(${c},${c - 2},${c - 6})`;
+      ctx.fillRect(rand() * size, rand() * size, 3, 3);
+    }
+    // Concrete/timber sleepers
+    ctx.fillStyle = '#3f352c';
+    for (let y = 0; y < size; y += 32) {
+      ctx.fillRect(36, y + 6, size - 72, 10);
+    }
+    // Twin parallel steel rails
+    ctx.fillStyle = '#9aa1a8';
+    ctx.fillRect(72, 0, 10, size);
+    ctx.fillRect(size - 82, 0, 10, size);
+    ctx.fillStyle = '#3d4248';
+    ctx.fillRect(82, 0, 3, size);
+    ctx.fillRect(size - 72, 0, 3, size);
     dt.update();
     dt.wrapU = 1;
     dt.wrapV = 1;

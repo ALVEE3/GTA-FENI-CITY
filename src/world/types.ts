@@ -198,6 +198,25 @@ export interface PoiFeature {
   z: number;
 }
 
+export interface RailPlatformFeature {
+  id: string;
+  type: 'poly' | 'line';
+  outer?: Vec2[];
+  p?: Vec2[];
+}
+
+export interface BusStopFeature {
+  p: Vec2;
+  n: string | null;
+  k: string;
+}
+
+export interface HistoricSiteFeature {
+  p: Vec2;
+  k: string;
+  n: string | null;
+}
+
 export interface ChunkData {
   key: string;
   cx: number;
@@ -214,6 +233,12 @@ export interface ChunkData {
   barriers: BarrierFeature[];
   lamps: Vec2[];
   pois: PoiFeature[];
+  powerTowers?: Vec2[];
+  chimneys?: Vec2[];
+  railPlatforms?: RailPlatformFeature[];
+  levelCrossings?: Vec2[];
+  busStops?: BusStopFeature[];
+  historicSites?: HistoricSiteFeature[];
 }
 
 export interface ChunkIndex {
@@ -254,8 +279,30 @@ export interface WorldOverview {
   majorRoads: Array<{ id: string; c: string; n: string | null; w: number; b: boolean; u: boolean; p: Vec2[] }>;
   rails: Array<{ id: string; n: string | null; u: boolean; p: Vec2[] }>;
   water: Array<{ id: string; n: string | null; u: boolean; outer: Vec2[] }>;
+  waterways?: Array<{ id: string; wt: string; w: number; n: string | null; p: Vec2[] }>;
   pois: OverviewPoi[];
   places: Array<{ sourceId: string; placeType: string; name: string; x: number; z: number; inUpazila: boolean }>;
+}
+
+export interface WorldCoverMeta {
+  file: string;
+  width: number;
+  height: number;
+  pixelSizeMeters: number;
+  minGameX: number;
+  maxGameX: number;
+  minGameZ: number;
+  maxGameZ: number;
+  extraWaterPolysAdded: number;
+  extraWaterAreaHa: number;
+}
+
+export interface MapBasemapMeta {
+  file: string;
+  minGameX: number;
+  maxGameX: number;
+  minGameZ: number;
+  maxGameZ: number;
 }
 
 export interface BuildingCollider {

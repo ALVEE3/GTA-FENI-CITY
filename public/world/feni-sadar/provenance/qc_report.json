@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T22:47:10+00:00",
+  "generatedAt": "2026-12-26T20:45:35+00:00",
   "adminVerification": {
     "officialHdxAdm3Columns": [
       "adm3_pcode",
@@ -199,15 +199,21 @@
   "reprojectedCounts": {
     "roads": 6749,
     "rails": 36,
-    "water_polys": 2048,
+    "water_polys": 2058,
     "waterways": 145,
     "buildings": 104315,
-    "landuse": 800,
+    "landuse": 816,
     "trees": 429,
     "barriers": 0,
     "lamps": 0,
     "pois": 268,
-    "places": 11
+    "places": 12,
+    "power_towers": 442,
+    "chimneys": 10,
+    "rail_platforms": 2,
+    "level_crossings": 184,
+    "bus_stops": 35,
+    "historic_sites": 10
   },
   "clippedCounts": {
     "roads_clipped.gpkg": {
@@ -223,9 +229,9 @@
       "inBufferOnly": 8
     },
     "water_polys_clipped.gpkg": {
-      "input": 2048,
-      "kept": 728,
-      "inUpazila": 528,
+      "input": 2058,
+      "kept": 729,
+      "inUpazila": 529,
       "inBufferOnly": 200
     },
     "waterways_clipped.gpkg": {
@@ -241,9 +247,9 @@
       "inBufferOnly": 15730
     },
     "landuse_clipped.gpkg": {
-      "input": 800,
-      "kept": 433,
-      "inUpazila": 313,
+      "input": 816,
+      "kept": 439,
+      "inUpazila": 319,
       "inBufferOnly": 120
     },
     "trees_clipped.gpkg": {
@@ -271,14 +277,50 @@
       "inBufferOnly": 22
     },
     "places_clipped.gpkg": {
-      "input": 11,
-      "kept": 8,
-      "inUpazila": 6,
+      "input": 12,
+      "kept": 9,
+      "inUpazila": 7,
       "inBufferOnly": 2
+    },
+    "power_towers_clipped.gpkg": {
+      "input": 442,
+      "kept": 393,
+      "inUpazila": 321,
+      "inBufferOnly": 72
+    },
+    "chimneys_clipped.gpkg": {
+      "input": 10,
+      "kept": 10,
+      "inUpazila": 10,
+      "inBufferOnly": 0
+    },
+    "rail_platforms_clipped.gpkg": {
+      "input": 2,
+      "kept": 2,
+      "inUpazila": 2,
+      "inBufferOnly": 0
+    },
+    "level_crossings_clipped.gpkg": {
+      "input": 184,
+      "kept": 162,
+      "inUpazila": 139,
+      "inBufferOnly": 23
+    },
+    "bus_stops_clipped.gpkg": {
+      "input": 35,
+      "kept": 27,
+      "inUpazila": 20,
+      "inBufferOnly": 7
+    },
+    "historic_sites_clipped.gpkg": {
+      "input": 10,
+      "kept": 10,
+      "inUpazila": 10,
+      "inBufferOnly": 0
     }
   },
   "lgedMerge": {
-    "generatedAt": "2026-12-24T22:45:34+00:00",
+    "generatedAt": "2026-12-26T20:42:42+00:00",
     "lgedSource": "HDX / LGED Bangladesh (legacy HR.info terms — see LICENSES_AND_ATTRIBUTION.md)",
     "roads": {
       "osmInputCount": 4681,
@@ -306,7 +348,7 @@
     }
   },
   "exportSummary": {
-    "generatedAt": "2026-12-24T22:47:09+00:00",
+    "generatedAt": "2026-12-26T20:45:34+00:00",
     "terrainChunks": 1257,
     "verticalSliceChunks": 1250,
     "sliceTotals": {
@@ -318,20 +360,28 @@
       "buildingsVerifiedHeight": 4,
       "buildingsLevelsEstimated": 266,
       "buildingsClassEstimated": 78699,
-      "waterPolys": 1004,
+      "waterPolys": 1450,
+      "waterWorldcoverExtra": 295,
       "waterways": 497,
-      "landuse": 860,
+      "landuse": 867,
       "trees": 381,
       "barriers": 0,
       "lamps": 0,
-      "pois": 358
+      "pois": 358,
+      "powerTowers": 393,
+      "chimneys": 10,
+      "railPlatforms": 4,
+      "levelCrossings": 162,
+      "busStops": 27,
+      "historicSites": 10
     },
     "overviewCounts": {
       "majorRoads": 688,
       "rails": 32,
-      "water": 661,
+      "water": 1231,
+      "waterways": 98,
       "pois": 358,
-      "places": 8
+      "places": 9
     }
   },
   "warnings": [],

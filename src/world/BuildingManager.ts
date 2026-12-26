@@ -144,9 +144,12 @@ export class BuildingManager {
   private readonly resMats: PBRMaterial[] = [];
   private readonly commMats: PBRMaterial[] = [];
   private readonly mosqueMat: PBRMaterial;
+  private readonly mosqueTrimMat: PBRMaterial;
   private readonly roofMat: PBRMaterial;
   private readonly plinthMat: PBRMaterial;
   private readonly shedMat: PBRMaterial;
+  private readonly kilnMat: PBRMaterial;
+  private readonly tinMats: PBRMaterial[] = [];
 
   constructor(scene: Scene) {
     this.scene = scene;
@@ -185,15 +188,42 @@ export class BuildingManager {
 
     this.mosqueMat = new PBRMaterial('bldg_mosque', scene);
     this.mosqueMat.albedoColor = new Color3(0.92, 0.94, 0.91);
-    this.mosqueMat.roughness = 0.72;
+    this.mosqueMat.roughness = 0.7;
     this.mosqueMat.metallic = 0.04;
     this.mosqueMat.backFaceCulling = false;
+
+    this.mosqueTrimMat = new PBRMaterial('bldg_mosque_trim', scene);
+    this.mosqueTrimMat.albedoColor = new Color3(0.16, 0.52, 0.34);
+    this.mosqueTrimMat.roughness = 0.45;
+    this.mosqueTrimMat.metallic = 0.18;
 
     this.shedMat = new PBRMaterial('bldg_shed', scene);
     this.shedMat.albedoColor = new Color3(0.62, 0.59, 0.55);
     this.shedMat.roughness = 0.92;
     this.shedMat.metallic = 0.15;
     this.shedMat.backFaceCulling = false;
+
+    this.kilnMat = new PBRMaterial('bldg_kiln', scene);
+    this.kilnMat.albedoColor = new Color3(0.58, 0.31, 0.22);
+    this.kilnMat.roughness = 0.96;
+    this.kilnMat.metallic = 0.0;
+    this.kilnMat.backFaceCulling = false;
+
+    // Classic rural Bangladesh corrugated galvanized iron (CGI) tin roof palette
+    const tinCols = [
+      new Color3(0.58, 0.62, 0.66), // weathered silver zinc
+      new Color3(0.32, 0.47, 0.58), // faded blue painted tin
+      new Color3(0.56, 0.3, 0.24),  // red-oxide tin
+      new Color3(0.36, 0.48, 0.39), // mossy green tin
+    ];
+    tinCols.forEach((c, idx) => {
+      const m = new PBRMaterial(`bldg_tin_${idx}`, scene);
+      m.albedoColor = c;
+      m.roughness = 0.6;
+      m.metallic = 0.38;
+      m.backFaceCulling = false;
+      this.tinMats.push(m);
+    });
 
     this.roofMat = new PBRMaterial('bldg_roof', scene);
     this.roofMat.albedoTexture = this.createRoofTexture();
@@ -220,7 +250,19 @@ export class BuildingManager {
     const wallBuckets = new Map<PBRMaterial, GeomBuffer>();
     const roofBuf = createBuffer();
     const plinthBuf = createBuffer();
+    const kilnBuf = createBuffer();
+    const kilnMoundsToMerge: Mesh[] = [];
+    const tinBuckets = new Map<PBRMaterial, GeomBuffer>();
     const domesToMerge: Mesh[] = [];
+    const mosqueTrimToMerge: Mesh[] = [];
+    const getTinBucket = (mat: PBRMaterial): GeomBuffer => {
+      let b = tinBuckets.get(mat);
+      if (!b) {
+        b = createBuffer();
+        tinBuckets.set(mat, b);
+      }
+      return b;
+    };
 
     const getBucket = (mat: PBRMaterial): GeomBuffer => {
       let b = wallBuckets.get(mat);
@@ -236,31 +278,70 @@ export class BuildingManager {
     const FLOOR_TILE_M = 12.8; // 4 floors per texture height (3.2 m/floor)
     const BAY_TILE_M = 14.0; // 4 window bays per texture width (3.5 m/bay)
 
+    // Generic OSM footprints replaced by bespoke photo-referenced LandmarkArchitecture meshes
+    const SUPPRESSED_HERO_BUILDINGS = new Set([
+      'osm:way/337817309',  // Shaheed Minar
+      'osm:way/1284139892', // Feni Govt. Pilot High School (Old Building)
+      'osm:way/1093397897', // Circuit House Feni
+      'osm:way/1284139890', // Feni Junction overlapping platform boxes
+      'osm:way/1284139886',
+      'osm:way/182189178',
+      'osm:way/182865707',
+      'osm:way/182865703',  // Remaining Feni Junction platform boxes
+      'osm:way/1284158757',
+      'osm:way/1284158758',
+      'osm:way/1284158755',
+      'osm:way/1334823150', // Stadium field boxes
+      'osm:way/1334823149',
+      'osm:way/1334823160',
+      'osm:way/1478833237',
+      'osm:way/1478833230',
+      'osm:way/662564937',  // Mohammad Ali Chowdhury Mosque overlapping boxes
+      'osm:way/662564939',
+      'osm:way/662564936',
+      'osm:way/662564938',
+      'osm:way/337763026',  // Paurashava overlapping block
+      'osm:way/972888698',  // Boddhobhumi overlapping boxes
+      'osm:way/972888693',
+      'osm:way/1284139875',
+    ]);
+
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
+      const bcLow = b.bc.toLowerCase();
+      if (bcLow === 'monument' || SUPPRESSED_HERO_BUILDINGS.has(b.id)) {
+        continue;
+      }
       const seed = hashStr(b.id);
-      const isMosque = b.bc === 'mosque';
-      const isShed = ['shed', 'hut', 'kiosk', 'garage', 'roof', 'ruins', 'farm_auxiliary'].includes(b.bc);
-      const isComm = [
-        'commercial',
-        'retail',
-        'office',
-        'hospital',
-        'school',
-        'college',
-        'university',
-        'public',
-        'civic',
-        'hotel',
-        'supermarket',
-        'industrial',
-        'warehouse',
-      ].includes(b.bc);
+      const isBrickKiln = bcLow === 'brick_kiln';
+      const isMosque = bcLow === 'mosque';
+      const isTemple = bcLow === 'temple';
+      const isShed = ['shed', 'hut', 'kiosk', 'garage', 'roof', 'ruins', 'farm_auxiliary'].includes(bcLow);
+      const isComm =
+        bcLow.includes('shopping') ||
+        bcLow.includes('complex') ||
+        [
+          'commercial',
+          'retail',
+          'office',
+          'hospital',
+          'school',
+          'college',
+          'university',
+          'public',
+          'civic',
+          'hotel',
+          'supermarket',
+          'industrial',
+          'warehouse',
+        ].includes(bcLow);
 
       const mat = isMosque
         ? this.mosqueMat
         : isShed
         ? this.shedMat
+        : isTemple
+        ? this.kilnMat
         : isComm
         ? this.commMats[seed % this.commMats.length]
         : this.resMats[seed % this.resMats.length];
@@ -284,13 +365,48 @@ export class BuildingManager {
           sumX += x;
           sumZ += z;
         }
-        if (maxX - minX < 1.2 || maxZ - minZ < 1.2) continue;
+        const spanX = maxX - minX;
+        const spanZ = maxZ - minZ;
+        if (spanX < 1.2 || spanZ < 1.2) continue;
 
-        // Skip misplaced OSM footprints whose centroid sits right inside a major road corridor
+        // Skip misplaced OSM footprints sitting on a paved road (centroid)
+        // OR large wings sticking far into a paved road corridor (edge midpoints)
         if (isOnMajorRoad) {
           const cx = sumX / ring.outer.length;
           const cz = sumZ / ring.outer.length;
-          if (isOnMajorRoad(cx, cz)) continue;
+          if (
+            isOnMajorRoad(cx, cz) ||
+            (spanX >= 12 && spanZ >= 12 && (
+              isOnMajorRoad(minX + 2.0, cz) ||
+              isOnMajorRoad(maxX - 2.0, cz) ||
+              isOnMajorRoad(cx, minZ + 2.0) ||
+              isOnMajorRoad(cx, maxZ - 2.0)
+            ))
+          ) {
+            continue;
+          }
+        }
+
+        // Authentic outdoor brick-kiln compound (low terracotta earth pad + central oval kiln mound — NO apartment windows!)
+        if (isBrickKiln) {
+          try {
+            appendRoofCap(kilnBuf, ring.outer, ring.holes, b.baseY + 0.32);
+          } catch {
+            // ignore sliver
+          }
+          const cx = (minX + maxX) * 0.5;
+          const cz = (minZ + maxZ) * 0.5;
+          const kw = Math.min(26, spanX * 0.32);
+          const kd = Math.min(48, spanZ * 0.38);
+          if (kw >= 8 && kd >= 10) {
+            const kiln = CreateSphere(`kiln_mound_${chunkKey}_${i}_${p}`, { diameter: 1, segments: 8, slice: 0.5 }, this.scene);
+            kiln.scaling.set(kw, 5.2, kd);
+            kiln.position.set(cx, b.baseY + 0.15, cz);
+            kiln.material = this.kilnMat;
+            kiln.bakeCurrentTransformIntoVertices();
+            kilnMoundsToMerge.push(kiln);
+          }
+          continue;
         }
 
         // Deterministic micro height jitter breaks coplanar overlap between adjacent wings
@@ -312,23 +428,96 @@ export class BuildingManager {
           appendWallRing(wallBuf, hole, yPlinthTop, yTop, BAY_TILE_M, FLOOR_TILE_M, true, true);
         }
 
-        try {
-          appendRoofCap(roofBuf, ring.outer, ring.holes, yTop + 0.03);
-        } catch {
-          // Ignore degenerate roof sliver
+        // Classic corrugated tin (CGI) roofs on small rural houses/huts (distinctive Feni village silhouette)
+        const approxArea = spanX * spanZ;
+        const useTinRoof =
+          !isMosque &&
+          !isComm &&
+          !isTemple &&
+          approxArea >= 14 &&
+          approxArea <= 220 &&
+          (isShed || (h <= 6.8 && (seed % 5 < 3)));
+
+        if (useTinRoof && ring.outer.length === 4 && ring.holes.length === 0) {
+          const tinBuf = getTinBucket(this.tinMats[seed % this.tinMats.length]);
+          // Subtle pitched hip/gable roof peaking at +1.15 m above eave
+          const cx = (minX + maxX) * 0.5;
+          const cz = (minZ + maxZ) * 0.5;
+          const apexY = yTop + Math.min(1.65, Math.min(spanX, spanZ) * 0.19);
+          for (let k = 0; k < 4; k++) {
+            const [ax, az] = ring.outer[k];
+            const [bx, bz] = ring.outer[(k + 1) % 4];
+            const base = tinBuf.pos.length / 3;
+            const ex = bx - ax;
+            const ez = bz - az;
+            const nx = -ez * 0.25;
+            const nz = ex * 0.25;
+            const nLen = Math.hypot(nx, 1.0, nz) || 1;
+            tinBuf.pos.push(ax, yTop, az, bx, yTop, bz, cx, apexY, cz);
+            tinBuf.norm.push(nx / nLen, 1 / nLen, nz / nLen, nx / nLen, 1 / nLen, nz / nLen, 0, 1, 0);
+            tinBuf.uv.push(0, 0, 1, 0, 0.5, 1);
+            tinBuf.idx.push(base, base + 1, base + 2);
+          }
+        } else {
+          try {
+            appendRoofCap(roofBuf, ring.outer, ring.holes, yTop + 0.03);
+          } catch {
+            // Ignore degenerate roof sliver
+          }
         }
 
-        if (isMosque && maxX - minX >= 6 && maxZ - minZ >= 6) {
-          const domeR = Math.min(4.2, Math.min(maxX - minX, maxZ - minZ) * 0.28);
+        if (isMosque && spanX >= 6 && spanZ >= 6) {
+          const mcx = (minX + maxX) * 0.5;
+          const mcz = (minZ + maxZ) * 0.5;
+          const domeR = Math.min(4.4, Math.min(spanX, spanZ) * 0.28);
           const dome = CreateSphere(
             `mosque_dome_${chunkKey}_${i}_${p}`,
             { diameter: domeR * 2, segments: 12, slice: 0.55 },
             this.scene
           );
-          dome.position.set((minX + maxX) * 0.5, yTop - 0.15, (minZ + maxZ) * 0.5);
+          dome.position.set(mcx, yTop - 0.15, mcz);
           dome.material = this.mosqueMat;
           dome.bakeCurrentTransformIntoVertices();
           domesToMerge.push(dome);
+
+          // Green finial ring / spire on top of dome
+          const spire = CreateSphere(
+            `mosque_fin_${chunkKey}_${i}_${p}`,
+            { diameter: Math.max(0.55, domeR * 0.22), segments: 8 },
+            this.scene
+          );
+          spire.scaling.set(1, 2.2, 1);
+          spire.position.set(mcx, yTop + domeR * 0.92, mcz);
+          spire.material = this.mosqueTrimMat;
+          spire.bakeCurrentTransformIntoVertices();
+          mosqueTrimToMerge.push(spire);
+
+          // Slender corner minaret for medium/large mosques
+          if (approxArea >= 95) {
+            const minXOff = minX + 1.1;
+            const minZOff = minZ + 1.1;
+            const minH = h + 9.5;
+            const shaft = CreateSphere(
+              `mosque_min_${chunkKey}_${i}_${p}`,
+              { diameter: 1.5, segments: 8 },
+              this.scene
+            );
+            shaft.scaling.set(0.85, minH * 0.65, 0.85);
+            shaft.position.set(minXOff, b.baseY + minH * 0.52, minZOff);
+            shaft.material = this.mosqueMat;
+            shaft.bakeCurrentTransformIntoVertices();
+            domesToMerge.push(shaft);
+
+            const cap = CreateSphere(
+              `mosque_min_cap_${chunkKey}_${i}_${p}`,
+              { diameter: 1.65, segments: 8, slice: 0.6 },
+              this.scene
+            );
+            cap.position.set(minXOff, b.baseY + minH, minZOff);
+            cap.material = this.mosqueTrimMat;
+            cap.bakeCurrentTransformIntoVertices();
+            mosqueTrimToMerge.push(cap);
+          }
         }
 
         colliders.push({
@@ -363,6 +552,31 @@ export class BuildingManager {
       meshes.push(this.buildMeshFromBuffer(`bldg_roofs_${chunkKey}`, roofBuf, this.roofMat));
     }
 
+    if (kilnBuf.idx.length > 0) {
+      meshes.push(this.buildMeshFromBuffer(`bldg_kilns_${chunkKey}`, kilnBuf, this.kilnMat));
+    }
+
+    if (kilnMoundsToMerge.length > 0) {
+      const mergedKilns =
+        kilnMoundsToMerge.length === 1
+          ? kilnMoundsToMerge[0]
+          : Mesh.MergeMeshes(kilnMoundsToMerge, true, true, undefined, false, false);
+      if (mergedKilns) {
+        mergedKilns.name = `kiln_mounds_${chunkKey}`;
+        mergedKilns.material = this.kilnMat;
+        mergedKilns.receiveShadows = true;
+        mergedKilns.isPickable = false;
+        mergedKilns.freezeWorldMatrix();
+        meshes.push(mergedKilns);
+      }
+    }
+
+    let tinIdx = 0;
+    for (const [tMat, tBuf] of tinBuckets.entries()) {
+      if (tBuf.idx.length === 0) continue;
+      meshes.push(this.buildMeshFromBuffer(`bldg_tin_${chunkKey}_${tinIdx++}`, tBuf, tMat));
+    }
+
     if (domesToMerge.length > 0) {
       const mergedDomes =
         domesToMerge.length === 1
@@ -377,14 +591,31 @@ export class BuildingManager {
       }
     }
 
+    if (mosqueTrimToMerge.length > 0) {
+      const mergedTrim =
+        mosqueTrimToMerge.length === 1
+          ? mosqueTrimToMerge[0]
+          : Mesh.MergeMeshes(mosqueTrimToMerge, true, true, undefined, false, false);
+      if (mergedTrim) {
+        mergedTrim.name = `mosque_trim_${chunkKey}`;
+        mergedTrim.material = this.mosqueTrimMat;
+        mergedTrim.isPickable = false;
+        mergedTrim.freezeWorldMatrix();
+        meshes.push(mergedTrim);
+      }
+    }
+
     return { meshes, colliders };
   }
 
   dispose(): void {
     for (const m of this.resMats) m.dispose(true, true);
     for (const m of this.commMats) m.dispose(true, true);
+    for (const m of this.tinMats) m.dispose();
     this.mosqueMat.dispose();
+    this.mosqueTrimMat.dispose();
     this.shedMat.dispose();
+    this.kilnMat.dispose();
     this.plinthMat.dispose();
     this.roofMat.dispose(true, true);
   }
