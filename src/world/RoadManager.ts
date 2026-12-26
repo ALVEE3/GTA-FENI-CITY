@@ -107,7 +107,7 @@ export class RoadManager {
 
     this.lampGlowMat = new PBRMaterial('flyoverLampGlowMat', scene);
     this.lampGlowMat.albedoColor = new Color3(1.0, 0.96, 0.8);
-    this.lampGlowMat.emissiveColor = new Color3(0.95, 0.88, 0.6);
+    this.lampGlowMat.emissiveColor = new Color3(2.2, 1.65, 0.72);
     this.lampGlowMat.roughness = 0.25;
 
     this.steelTrussMat = new PBRMaterial('footbridgeSteelMat', scene);

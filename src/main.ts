@@ -12,7 +12,9 @@ import { MainMenu } from './ui/MainMenu';
 import { PauseMenu } from './ui/PauseMenu';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { WorldMap } from './ui/WorldMap';
+import { EffectsManager } from './world/EffectsManager';
 import { validateOrigin } from './world/GeoCoordinates';
+import { ProceduralTextures } from './world/ProceduralTextures';
 import { TrafficSystem } from './world/TrafficSystem';
 import { WorldCoverSampler } from './world/WorldCoverSampler';
 import type {
@@ -68,6 +70,7 @@ async function bootstrap(): Promise<void> {
     const audio = new AudioSystem();
     audio.setVolume(settings.volume);
 
+    const textures = new ProceduralTextures(game.scene);
     const world = new WorldManager(
       game.scene,
       baseUrl,
@@ -76,8 +79,11 @@ async function bootstrap(): Promise<void> {
       chunkIndex,
       game.shadowGenerator,
       game.presetConfig.vegetationDensity,
-      worldCover
+      worldCover,
+      textures,
+      settings.preset !== 'low'
     );
+    const effects = new EffectsManager(game.scene, manifest.coordinateSystem.origin, textures);
     const traffic = new TrafficSystem(game.scene, overview, 24, game.shadowGenerator);
 
     const discoveries = new DiscoverySystem();
@@ -92,6 +98,7 @@ async function bootstrap(): Promise<void> {
     await world.preloadAround(spawnX, spawnZ, (done, total) => {
       loadingBar.style.width = `${60 + Math.round((done / total) * 35)}%`;
     });
+    effects.buildLandmarkLanterns(manifest.coordinateSystem.origin, world.terrain);
 
     const groundAtSpawn = world.sampleGroundHeight(spawnX, spawnZ);
     const spawnY = saved?.player.y !== undefined ? Math.max(saved.player.y, groundAtSpawn.y) : groundAtSpawn.y;
@@ -103,6 +110,7 @@ async function bootstrap(): Promise<void> {
     camera.distance = settings.cameraDistance;
     camera.setFovDegrees(settings.fovDegrees);
     game.scene.activeCamera = camera.camera;
+    game.attachCamera(camera.camera);
 
     const player = new PlayerController(
       game.scene,
@@ -154,6 +162,7 @@ async function bootstrap(): Promise<void> {
       const loader =
         jumpDist > 1200 ? world.clearAndReloadAround(tx, tz) : world.preloadAround(tx, tz);
       void loader.then(() => {
+        effects.buildLandmarkLanterns(manifest.coordinateSystem.origin, world.terrain, jumpDist > 1200);
         const open = world.findSafeOpenSpot(tx, tz);
         const safe = world.sampleGroundHeight(open.x, open.z);
         if (controlMode === 'drone') {
@@ -180,6 +189,7 @@ async function bootstrap(): Promise<void> {
         game.presetConfig.maxActiveRadiusChunks,
         game.presetConfig.vegetationDensity
       );
+      world.water.setMirrorEnabled(settings.preset !== 'low');
       traffic.setShadowGenerator(game.shadowGenerator);
       player.animation.setShadowGenerator(game.shadowGenerator);
       world.terrain.setDebugVisible(settings.showDebug);
@@ -259,6 +269,7 @@ async function bootstrap(): Promise<void> {
         interactions.tryInteract(player.position.x, player.position.z);
       } else if (e.code === 'KeyT' && !pauseMenu.isOpen && !settingsMenu.isOpen) {
         const label = game.cycleTimeOfDay();
+        effects.setTimeOfDay(game.timeOfDay);
         hud.showToast(`Time of day: ${label}`);
       }
     });
@@ -279,6 +290,7 @@ async function bootstrap(): Promise<void> {
         mainMenu.setVisible(false);
         hud.setVisible(true);
         await world.clearAndReloadAround(tx, tz);
+        effects.buildLandmarkLanterns(manifest.coordinateSystem.origin, world.terrain, true);
         const open = world.findSafeOpenSpot(tx, tz);
         const safe = world.sampleGroundHeight(open.x, open.z);
         if (controlMode === 'drone') {
@@ -288,6 +300,13 @@ async function bootstrap(): Promise<void> {
           camera.snapToTarget(player.position);
         }
         return { x: open.x, y: safe.y, z: open.z };
+      },
+      setTimeOfDay: (mode: 'day' | 'sunset' | 'night') => {
+        game.setTimeOfDay(mode);
+        effects.setTimeOfDay(mode);
+      },
+      setPreset: (preset: 'low' | 'medium' | 'high') => {
+        applySettings({ ...settings, preset });
       },
       setDrone: (on: boolean) => {
         if ((controlMode === 'drone') !== on) toggleDroneMode();
@@ -330,7 +349,8 @@ async function bootstrap(): Promise<void> {
       const activeMoveDir = controlMode === 'drone' ? drone.moveDirection : player.moveDirection;
 
       game.updateFocus(activePos);
-      world.update(activePos.x, activePos.z, activeMoveDir.x, activeMoveDir.z, dt);
+      world.update(activePos.x, activePos.z, activeMoveDir.x, activeMoveDir.z, dt, game.skyDome);
+      effects.update(dt, activePos.x, activePos.y, activePos.z, world.terrain);
       if (!isPaused) {
         traffic.update(dt, activePos.x, activePos.z, world);
       }

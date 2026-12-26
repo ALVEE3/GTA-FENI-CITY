@@ -1,4 +1,5 @@
 import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { BuildingManager } from './BuildingManager';
@@ -7,6 +8,7 @@ import { worldToChunk } from './GeoCoordinates';
 import { InfraManager } from './InfraManager';
 import { LandmarkArchitecture } from './LandmarkArchitecture';
 import { LandmarkManager } from './LandmarkManager';
+import type { ProceduralTextures } from './ProceduralTextures';
 import { RoadManager } from './RoadManager';
 import { TerrainManager } from './TerrainManager';
 import type { BuildingCollider, ChunkData, ChunkIndex, TerrainIndex, WorldManifest } from './types';
@@ -64,7 +66,9 @@ export class WorldManager {
     chunkIndex: ChunkIndex,
     shadowGenerator: ShadowGenerator | null,
     vegetationDensity: number,
-    worldCover: WorldCoverSampler | null = null
+    worldCover: WorldCoverSampler | null = null,
+    textures: ProceduralTextures,
+    enableMirror = true
   ) {
     this.baseUrl = baseUrl;
     this.manifest = manifest;
@@ -77,14 +81,14 @@ export class WorldManager {
       this.chunkIndexMap.set(c.key, c.file);
     }
 
-    this.terrain = new TerrainManager(scene, baseUrl, terrainIndex, worldCover);
+    this.terrain = new TerrainManager(scene, baseUrl, terrainIndex, worldCover, textures);
     this.roads = new RoadManager(scene);
     this.buildings = new BuildingManager(scene);
-    this.water = new WaterManager(scene);
-    this.vegetation = new VegetationManager(scene);
+    this.water = new WaterManager(scene, textures, enableMirror);
+    this.vegetation = new VegetationManager(scene, textures);
     this.landmarks = new LandmarkManager(scene);
     this.infra = new InfraManager(scene);
-    this.heroArchitecture = new LandmarkArchitecture(scene, manifest.coordinateSystem.origin, this.chunkSize);
+    this.heroArchitecture = new LandmarkArchitecture(scene, manifest.coordinateSystem.origin, this.chunkSize, textures);
     this.vectorLoader = new ChunkLoader<ChunkData | null>(3, 48);
   }
 
@@ -191,6 +195,7 @@ export class WorldManager {
       this.pendingKeys.clear();
       for (const ch of this.activeChunks.values()) {
         for (const m of ch.meshes) m.dispose();
+        this.water.unloadChunk(ch.key);
         this.landmarks.removeLandmarks(ch.landmarkIds);
       }
       this.activeChunks.clear();
@@ -224,8 +229,15 @@ export class WorldManager {
     this.lastCenterKey = cc.key;
   }
 
-  update(playerX: number, playerZ: number, moveDirX = 0, moveDirZ = 0, dt = 0.016): void {
-    this.water.update(dt);
+  update(
+    playerX: number,
+    playerZ: number,
+    moveDirX = 0,
+    moveDirZ = 0,
+    dt = 0.016,
+    skyDome?: AbstractMesh | null
+  ): void {
+    this.water.update(dt, playerX, playerZ, skyDome);
     this.landmarks.update(dt);
     if (this.isTeleporting) return;
 
@@ -268,6 +280,7 @@ export class WorldManager {
         for (const m of ch.meshes) {
           m.dispose();
         }
+        this.water.unloadChunk(key);
         this.landmarks.removeLandmarks(ch.landmarkIds);
         this.activeChunks.delete(key);
       }
@@ -406,7 +419,9 @@ export class WorldManager {
     );
     if (this.shadowGenerator) {
       for (const vm of vegMeshes) {
-        this.shadowGenerator.addShadowCaster(vm);
+        if (vm.metadata?.castShadow !== false) {
+          this.shadowGenerator.addShadowCaster(vm);
+        }
       }
     }
     meshes.push(...vegMeshes);

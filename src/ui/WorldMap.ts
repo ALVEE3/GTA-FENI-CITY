@@ -372,7 +372,18 @@ export class WorldMap {
     for (const h of this.heroPoints) {
       const [sx, sy] = toScreen(h.x, h.z);
       if (sx < -20 || sx > vw + 20 || sy < -20 || sy > vh + 20) continue;
-      c.fillStyle = h.category === 'mosque' ? '#10b981' : h.category === 'flyover' || h.category === 'bridge' ? '#f97316' : h.category === 'park' ? '#4ade80' : '#f43f5e';
+      c.fillStyle =
+        h.category === 'mosque'
+          ? '#10b981'
+          : h.category === 'flyover' || h.category === 'bridge'
+          ? '#f97316'
+          : h.category === 'park'
+          ? '#4ade80'
+          : h.category === 'waterfall'
+          ? '#06b6d4'
+          : h.category === 'cliff'
+          ? '#d97706'
+          : '#f43f5e';
       c.strokeStyle = '#0f172a';
       c.lineWidth = 1.2;
       c.beginPath();

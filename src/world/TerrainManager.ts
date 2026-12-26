@@ -9,6 +9,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import { ChunkLoader } from './ChunkLoader';
 import { worldToChunk } from './GeoCoordinates';
+import type { ProceduralTextures } from './ProceduralTextures';
 import type { TerrainChunkMeta, TerrainIndex } from './types';
 import type { WorldCoverSampler } from './WorldCoverSampler';
 
@@ -39,7 +40,13 @@ export class TerrainManager {
   private readonly gridN: number;
   private worldCover: WorldCoverSampler | null = null;
 
-  constructor(scene: Scene, baseUrl: string, index: TerrainIndex, worldCover: WorldCoverSampler | null = null) {
+  constructor(
+    scene: Scene,
+    baseUrl: string,
+    index: TerrainIndex,
+    worldCover: WorldCoverSampler | null = null,
+    textures: ProceduralTextures | null = null
+  ) {
     this.scene = scene;
     this.baseUrl = baseUrl;
     this.index = index;
@@ -52,11 +59,15 @@ export class TerrainManager {
       this.metaMap.set(meta.key, meta);
     }
 
-    // Subtle procedural alluvial soil + grass PBR terrain texture (no fabricated imagery)
+    // Subtle procedural alluvial soil + grass PBR terrain texture + cracked-rock/soil bump map
     const tex = this.createGroundTexture();
     this.material = new PBRMaterial('terrainMat', scene);
     this.material.albedoTexture = tex;
-    this.material.roughness = 0.92;
+    if (textures) {
+      this.material.bumpTexture = textures.rockNormal;
+      this.material.bumpTexture.level = 0.65;
+    }
+    this.material.roughness = 0.91;
     this.material.metallic = 0.0;
 
     this.debugMat = new StandardMaterial('terrainDebugMat', scene);
@@ -192,7 +203,24 @@ export class TerrainManager {
       for (let c = 0; c < n; c++) {
         const idx = r * n + c;
         const wx = x0 + c * step;
-        const wy = heights[idx];
+        const wz = z0 + r * step;
+        let wy = heights[idx];
+
+        // Estimate local DEM slope magnitude for cracked-rock displacement mapping on cliffs/embankments
+        const hL = heights[r * n + Math.max(0, c - 1)];
+        const hR = heights[r * n + Math.min(n - 1, c + 1)];
+        const hU = heights[Math.max(0, r - 1) * n + c];
+        const hD = heights[Math.min(n - 1, r + 1) * n + c];
+        const slope = Math.hypot((hR - hL) / (2 * step), (hD - hU) / (2 * step));
+        const rockMask = Math.max(0, Math.min(1, (slope - 0.075) / 0.14));
+        if (rockMask > 0.01) {
+          // Deterministic multi-octave cracked-rock ridge displacement (zero impact on flat roads!)
+          const ridge =
+            Math.abs(Math.sin(wx * 0.083 + wz * 0.061) * Math.cos(wx * 0.047 - wz * 0.091)) * 0.65 +
+            Math.abs(Math.sin(wx * 0.19 - wz * 0.15)) * 0.35;
+          wy += (ridge - 0.32) * 1.45 * rockMask;
+        }
+
         positions[idx * 3] = wx;
         positions[idx * 3 + 1] = wy;
         positions[idx * 3 + 2] = wz;
@@ -200,19 +228,31 @@ export class TerrainManager {
         uvs[idx * 2] = c * 0.125;
         uvs[idx * 2 + 1] = r * 0.125;
 
-        // Satellite-accurate ESA WorldCover 10 m biome tint blended subtly with DEM elevation
+        // Satellite-accurate ESA WorldCover 10 m biome tint blended smoothly with cracked-rock cliffs
         const t = Math.max(0, Math.min(1, (wy - this.index.minY) / span));
+        let cr = 0.44 + t * 0.14;
+        let cg = 0.56 + t * 0.08;
+        let cb = 0.34 + t * 0.08;
         if (this.worldCover) {
           const [br, bg, bb] = this.worldCover.sampleBiomeTint(wx, wz);
           const elevShade = 0.94 + t * 0.14;
-          colors[idx * 4] = Math.min(1, br * elevShade);
-          colors[idx * 4 + 1] = Math.min(1, bg * elevShade);
-          colors[idx * 4 + 2] = Math.min(1, bb * elevShade);
-        } else {
-          colors[idx * 4] = 0.44 + t * 0.14;
-          colors[idx * 4 + 1] = 0.56 + t * 0.08;
-          colors[idx * 4 + 2] = 0.34 + t * 0.08;
+          cr = Math.min(1, br * elevShade);
+          cg = Math.min(1, bg * elevShade);
+          cb = Math.min(1, bb * elevShade);
         }
+        if (rockMask > 0.01) {
+          // Blend stratified grey-brown cracked rock + dark crevices into steep cliff faces
+          const strata = 0.78 + 0.22 * Math.sin(wy * 2.1 + wx * 0.04);
+          const rr = 0.47 * strata;
+          const rg = 0.43 * strata;
+          const rb = 0.38 * strata;
+          cr = cr * (1 - rockMask) + rr * rockMask;
+          cg = cg * (1 - rockMask) + rg * rockMask;
+          cb = cb * (1 - rockMask) + rb * rockMask;
+        }
+        colors[idx * 4] = cr;
+        colors[idx * 4 + 1] = cg;
+        colors[idx * 4 + 2] = cb;
         colors[idx * 4 + 3] = 1.0;
       }
     }

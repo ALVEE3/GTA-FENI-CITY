@@ -8,13 +8,14 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { geoToGame, worldToChunk } from './GeoCoordinates';
+import type { ProceduralTextures } from './ProceduralTextures';
 import type { TerrainManager } from './TerrainManager';
 import type { WorldOrigin } from './types';
 
 export interface HeroLandmarkSpec {
   id: string;
   name: string;
-  category: 'monument' | 'mosque' | 'station' | 'stadium' | 'park' | 'heritage' | 'ghat' | 'flyover' | 'bridge';
+  category: 'monument' | 'mosque' | 'station' | 'stadium' | 'park' | 'heritage' | 'ghat' | 'flyover' | 'bridge' | 'waterfall' | 'cliff';
   lat: number;
   lon: number;
   source: string;
@@ -42,6 +43,8 @@ export const HERO_LANDMARKS: HeroLandmarkSpec[] = [
   { id: 'hero_sharshadi_shahi', name: 'Sharshadi Shahi Mosque', category: 'mosque', lat: 23.050983, lon: 91.337895, source: 'wikidata+commons' },
   { id: 'hero_lemua_bridge', name: 'Lemua Setu (N1)', category: 'bridge', lat: 22.9612, lon: 91.4418, source: 'osm:way/174176082' },
   { id: 'hero_muhuri_bridge', name: 'Muhuri Setu (N1)', category: 'bridge', lat: 22.9485, lon: 91.5011, source: 'osm:way/279691067' },
+  { id: 'hero_selonia_waterfall', name: 'Selonia River Waterfall', category: 'waterfall', lat: 23.0564623, lon: 91.4395611, source: 'osm:node/1848936691' },
+  { id: 'hero_dharmapur_cliff', name: 'Dharmapur Cracked-Rock Cliff', category: 'cliff', lat: 23.066908, lon: 91.407412, source: 'copernicus-dem-30m' },
 ];
 
 function hexToColor3(hex: string): Color3 {
@@ -63,7 +66,7 @@ export class LandmarkArchitecture {
   private readonly byChunk = new Map<string, Array<{ spec: HeroLandmarkSpec; x: number; z: number }>>();
   private readonly mats = new Map<string, PBRMaterial>();
 
-  constructor(scene: Scene, origin: WorldOrigin, chunkSize: number) {
+  constructor(scene: Scene, origin: WorldOrigin, chunkSize: number, textures?: ProceduralTextures | null) {
     this.scene = scene;
     this.origin = origin;
     this.chunkSize = chunkSize;
@@ -82,6 +85,12 @@ export class LandmarkArchitecture {
     mk('white', '#EAE2D3', 0.72, 0.02);
     mk('pureWhite', '#E8E4DA', 0.7, 0.02);
     mk('crimson', '#B81D24', 0.55, 0.05, '#550A0D');
+    const cGlow = new PBRMaterial('hero_crimsonGlow', scene);
+    cGlow.albedoColor = hexToColor3('#B81D24');
+    cGlow.emissiveColor = new Color3(1.35, 0.14, 0.16);
+    cGlow.roughness = 0.35;
+    cGlow.backFaceCulling = false;
+    this.mats.set('crimsonGlow', cGlow);
     mk('fairConcrete', '#E4E2DC', 0.78, 0.02);
     mk('matteBlack', '#1C1E21', 0.9, 0.08);
     mk('copper', '#8C583A', 0.42, 0.65);
@@ -111,8 +120,36 @@ export class LandmarkArchitecture {
     mk('wood', '#6E4A2C', 0.85, 0.02);
     mk('waterTint', '#246B84', 0.38, 0.04);
 
+    if (textures) {
+      const woodMat = this.mats.get('wood')!;
+      woodMat.albedoColor = Color3.White();
+      woodMat.albedoTexture = textures.woodAlbedo;
+      woodMat.bumpTexture = textures.woodNormal;
+      woodMat.bumpTexture.level = 0.85;
+
+      const graniteMat = this.mats.get('granite')!;
+      graniteMat.albedoTexture = textures.rockAlbedo;
+      graniteMat.bumpTexture = textures.rockNormal;
+      graniteMat.bumpTexture.level = 0.75;
+
+      const concreteMat = this.mats.get('concrete')!;
+      concreteMat.bumpTexture = textures.rockNormal;
+      concreteMat.bumpTexture.level = 0.42;
+
+      const ghatMat = this.mats.get('darkGhat')!;
+      ghatMat.albedoColor = new Color3(0.75, 0.82, 0.72);
+      ghatMat.albedoTexture = textures.mossAlbedo;
+      ghatMat.bumpTexture = textures.mossNormal;
+      ghatMat.bumpTexture.level = 0.7;
+    }
+
     for (const spec of HERO_LANDMARKS) {
-      if (spec.category === 'flyover' || spec.category === 'bridge') continue;
+      if (
+        spec.category === 'flyover' ||
+        spec.category === 'bridge' ||
+        spec.category === 'waterfall' ||
+        spec.category === 'cliff'
+      ) continue;
       const gp = geoToGame({ lat: spec.lat, lon: spec.lon }, origin);
       const cc = worldToChunk(gp.x, gp.z, chunkSize);
       const list = this.byChunk.get(cc.key) ?? [];
@@ -207,9 +244,9 @@ export class LandmarkArchitecture {
             box(`bd_step_${s}`, 24 - s * 1.4, 0.32, 3.0, 0, 0.35 + s * 0.26, 7.2 - s * 1.05, 'terracottaBrick');
           }
           box('bd_blackwall', 16.5, 12.0, 0.65, 0, 6.2, -5.8, 'matteBlack');
-          // Backlit blood-red gunshot openings
+          // Backlit blood-red gunshot openings (HDR emissive glows warmly with bloom at dusk/night)
           for (const [rx, ry] of [[-4.8, 8.4], [-2.1, 6.2], [0.4, 9.1], [2.6, 5.4], [4.9, 7.8], [-0.9, 3.8]]) {
-            cyl(`bd_hole_${rx}`, 0.82, 0.85, 0.85, rx, ry, -5.75, 'crimson', 12, Math.PI * 0.5, 0, 0);
+            cyl(`bd_hole_${rx}`, 0.82, 0.85, 0.85, rx, ry, -5.75, 'crimsonGlow', 12, Math.PI * 0.5, 0, 0);
           }
           // Two 40-ft (12.2 m) concrete goalpost slabs + overhead beam
           for (const ox of [-7.2, 7.2]) {

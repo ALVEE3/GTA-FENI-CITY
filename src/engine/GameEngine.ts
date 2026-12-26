@@ -1,13 +1,18 @@
+import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import type { IShadowLight } from '@babylonjs/core/Lights/shadowLight';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
+import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
+import { SSAO2RenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline';
 import { Scene } from '@babylonjs/core/scene';
 import type { GraphicsPreset } from '../world/types';
 import { createGameRenderer, type RendererBackend } from './Renderer';
@@ -17,6 +22,7 @@ export interface PresetConfig {
   shadowMapSize: number; // 0 = disabled
   fogStart: number;
   fogEnd: number;
+  fogDensity: number;
   maxActiveRadiusChunks: number;
   vegetationDensity: number;
 }
@@ -27,6 +33,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
     shadowMapSize: 0,
     fogStart: 180,
     fogEnd: 650,
+    fogDensity: 0.0021,
     maxActiveRadiusChunks: 1,
     vegetationDensity: 0.35,
   },
@@ -35,6 +42,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
     shadowMapSize: 1024,
     fogStart: 260,
     fogEnd: 950,
+    fogDensity: 0.00135,
     maxActiveRadiusChunks: 2,
     vegetationDensity: 0.7,
   },
@@ -43,6 +51,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
     shadowMapSize: 2048,
     fogStart: 360,
     fogEnd: 1350,
+    fogDensity: 0.00102,
     maxActiveRadiusChunks: 3,
     vegetationDensity: 1.0,
   },
@@ -63,6 +72,10 @@ const TIME_CONFIGS: Record<
     hemiSky: [number, number, number];
     hemiGround: [number, number, number];
     hemiInt: number;
+    bloomThreshold: number;
+    bloomWeight: number;
+    exposure: number;
+    fogMult: number;
   }
 > = {
   day: {
@@ -76,6 +89,10 @@ const TIME_CONFIGS: Record<
     hemiSky: [0.84, 0.92, 1.0],
     hemiGround: [0.34, 0.37, 0.3],
     hemiInt: 0.7,
+    bloomThreshold: 0.78,
+    bloomWeight: 0.34,
+    exposure: 1.02,
+    fogMult: 1.0,
   },
   sunset: {
     label: 'Golden Hour',
@@ -88,6 +105,10 @@ const TIME_CONFIGS: Record<
     hemiSky: [0.95, 0.72, 0.56],
     hemiGround: [0.28, 0.24, 0.26],
     hemiInt: 0.68,
+    bloomThreshold: 0.66,
+    bloomWeight: 0.48,
+    exposure: 1.08,
+    fogMult: 1.32,
   },
   night: {
     label: 'Night',
@@ -100,6 +121,10 @@ const TIME_CONFIGS: Record<
     hemiSky: [0.16, 0.23, 0.4],
     hemiGround: [0.06, 0.07, 0.1],
     hemiInt: 0.42,
+    bloomThreshold: 0.52,
+    bloomWeight: 0.62,
+    exposure: 1.18,
+    fogMult: 1.45,
   },
 };
 
@@ -112,7 +137,10 @@ export class GameEngine {
   readonly sunLight: DirectionalLight;
   readonly hemiLight: HemisphericLight;
   shadowGenerator: ShadowGenerator | null = null;
-  private skyDome;
+  readonly skyDome: Mesh;
+  private defaultPipeline: DefaultRenderingPipeline | null = null;
+  private ssaoPipeline: SSAO2RenderingPipeline | null = null;
+  private activeCamera: FreeCamera | null = null;
   private currentPreset: GraphicsPreset = 'medium';
   private currentTimeOfDay: TimeOfDay = 'day';
   private sunOffset = new Vector3(140, 210, 120);
@@ -131,8 +159,9 @@ export class GameEngine {
     this.scene = new Scene(engine);
     this.scene.clearColor = new Color4(0.62, 0.79, 0.91, 1.0);
     this.scene.ambientColor = new Color3(0.28, 0.31, 0.35);
-    this.scene.fogMode = Scene.FOGMODE_LINEAR;
+    this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogColor = new Color3(0.76, 0.85, 0.92);
+    this.scene.fogDensity = GRAPHICS_PRESETS.medium.fogDensity;
     this.scene.fogStart = 260;
     this.scene.fogEnd = 950;
 
@@ -227,6 +256,66 @@ export class GameEngine {
       skyColors[i * 4 + 3] = 1.0;
     }
     this.skyDome.setVerticesData('color', skyColors, true);
+    this.scene.fogDensity = GRAPHICS_PRESETS[this.currentPreset].fogDensity * cfg.fogMult;
+    if (this.defaultPipeline) {
+      this.defaultPipeline.bloomThreshold = cfg.bloomThreshold;
+      this.defaultPipeline.bloomWeight = cfg.bloomWeight;
+      this.defaultPipeline.imageProcessing.exposure = cfg.exposure;
+    }
+  }
+
+  attachCamera(camera: FreeCamera): void {
+    this.activeCamera = camera;
+    this.rebuildPipelines();
+  }
+
+  private rebuildPipelines(): void {
+    this.ssaoPipeline?.dispose();
+    this.ssaoPipeline = null;
+    this.defaultPipeline?.dispose();
+    this.defaultPipeline = null;
+    if (!this.activeCamera || this.currentPreset === 'low') return;
+
+    const tod = TIME_CONFIGS[this.currentTimeOfDay];
+    const isHigh = this.currentPreset === 'high';
+
+    // Ambient Occlusion (GTAO-style SSAO2) — darkens crevices where walls, trees, curbs & railings meet
+    try {
+      const ssao = new SSAO2RenderingPipeline(
+        'ssao2Pipe',
+        this.scene,
+        { ssaoRatio: isHigh ? 0.6 : 0.5, blurRatio: 1.0 },
+        [this.activeCamera],
+        false
+      );
+      ssao.totalStrength = 1.15;
+      ssao.radius = 1.8;
+      ssao.samples = isHigh ? 16 : 8;
+      ssao.expensiveBlur = isHigh;
+      ssao.maxZ = 350;
+      this.ssaoPipeline = ssao;
+    } catch (err) {
+      console.warn('[GameEngine] SSAO2 pipeline unavailable on this renderer:', err);
+    }
+
+    // HDR Bloom + ACES Filmic Tone Mapping + FXAA (makes glowing HDR lanterns & lamps bloom!)
+    try {
+      const pipe = new DefaultRenderingPipeline('defaultPipe', true, this.scene, [this.activeCamera]);
+      pipe.fxaaEnabled = true;
+      pipe.bloomEnabled = true;
+      pipe.bloomKernel = 64;
+      pipe.bloomScale = 0.5;
+      pipe.bloomThreshold = tod.bloomThreshold;
+      pipe.bloomWeight = tod.bloomWeight;
+      pipe.imageProcessingEnabled = true;
+      pipe.imageProcessing.toneMappingEnabled = true;
+      pipe.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+      pipe.imageProcessing.contrast = 1.08;
+      pipe.imageProcessing.exposure = tod.exposure;
+      this.defaultPipeline = pipe;
+    } catch (err) {
+      console.warn('[GameEngine] DefaultRenderingPipeline unavailable on this renderer:', err);
+    }
   }
 
   get preset(): GraphicsPreset {
@@ -243,6 +332,7 @@ export class GameEngine {
     this.engine.setHardwareScalingLevel(cfg.hardwareScaling);
     this.scene.fogStart = cfg.fogStart;
     this.scene.fogEnd = cfg.fogEnd;
+    this.scene.fogDensity = cfg.fogDensity * TIME_CONFIGS[this.currentTimeOfDay].fogMult;
 
     if (this.shadowGenerator) {
       this.shadowGenerator.dispose();
@@ -251,12 +341,26 @@ export class GameEngine {
     if (cfg.shadowMapSize > 0) {
       const sg = new ShadowGenerator(cfg.shadowMapSize, this.sunLight as IShadowLight);
       sg.useBlurExponentialShadowMap = false;
-      sg.usePercentageCloserFiltering = true;
-      sg.filteringQuality = preset === 'high' ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_LOW;
-      sg.bias = 0.0005;
-      sg.normalBias = 0.03;
-      sg.setDarkness(0.25);
+      if (this.backend !== 'webgpu' && preset !== 'low') {
+        // PCSS (Contact Hardening Soft Shadows) on WebGL 2: crisp near railings, soft further away!
+        sg.usePercentageCloserFiltering = false;
+        sg.useContactHardeningShadow = true;
+        sg.contactHardeningLightSizeUVRatio = 0.045;
+        sg.filteringQuality = ShadowGenerator.QUALITY_HIGH;
+        sg.bias = 0.00035;
+        sg.normalBias = 0.025;
+        sg.setDarkness(0.32);
+      } else {
+        sg.usePercentageCloserFiltering = true;
+        sg.filteringQuality = preset === 'high' ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_LOW;
+        sg.bias = 0.0005;
+        sg.normalBias = 0.03;
+        sg.setDarkness(0.28);
+      }
       this.shadowGenerator = sg;
+    }
+    if (this.activeCamera) {
+      this.rebuildPipelines();
     }
   }
 
@@ -276,6 +380,8 @@ export class GameEngine {
 
   dispose(): void {
     window.removeEventListener('resize', this.handleResize);
+    this.ssaoPipeline?.dispose();
+    this.defaultPipeline?.dispose();
     this.shadowGenerator?.dispose();
     this.scene.dispose();
     this.engine.dispose();

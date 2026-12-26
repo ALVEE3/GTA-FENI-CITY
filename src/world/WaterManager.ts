@@ -1,10 +1,14 @@
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { MirrorTexture } from '@babylonjs/core/Materials/Textures/mirrorTexture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Plane } from '@babylonjs/core/Maths/math.plane';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import earcut from 'earcut';
+import type { ProceduralTextures } from './ProceduralTextures';
 import type { TerrainManager } from './TerrainManager';
 import type { LanduseFeature, Vec2, WaterFeature, WaterwayFeature } from './types';
 
@@ -45,27 +49,76 @@ function triangulateFlatPolygon(outer: Vec2[], holes: Vec2[][]): { flat: number[
 export class WaterManager {
   private readonly scene: Scene;
   private readonly waterMat: PBRMaterial;
+  private readonly riverFlowMat: PBRMaterial;
   private readonly bankMat: PBRMaterial;
   private readonly waterTex: DynamicTexture;
+  private readonly waterBump: DynamicTexture;
+  private readonly riverTex: DynamicTexture;
+  private readonly mirrorTex: MirrorTexture | null = null;
   private readonly landuseMats = new Map<string, PBRMaterial>();
+  private readonly activeWaterYByChunk = new Map<string, Array<{ x: number; z: number; y: number }>>();
   private time = 0;
+  private mirrorRefreshTimer = 0;
+  private lastMeshCount = -1;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, textures: ProceduralTextures | null = null, enableMirror = true) {
     this.scene = scene;
-    this.waterTex = this.createWaterTexture();
+    this.waterTex = textures ? textures.waterAlbedo : this.createWaterTexture();
+    this.waterBump = textures ? textures.waterNormalA : this.createWaterTexture();
+    this.riverTex = this.waterTex;
+
     this.waterMat = new PBRMaterial('waterMat', scene);
-    this.waterMat.albedoColor = new Color3(0.11, 0.39, 0.5);
+    this.waterMat.albedoColor = new Color3(0.14, 0.44, 0.56);
     this.waterMat.albedoTexture = this.waterTex;
-    this.waterMat.roughness = 0.44;
-    this.waterMat.metallic = 0.04;
-    this.waterMat.directIntensity = 0.72;
-    this.waterMat.alpha = 0.94;
+    if (textures) {
+      this.waterMat.bumpTexture = this.waterBump;
+      this.waterMat.bumpTexture.level = 0.36;
+    }
+    this.waterMat.roughness = 0.12;
+    this.waterMat.metallic = 0.22;
+    this.waterMat.directIntensity = 0.85;
+    this.waterMat.alpha = 0.9;
     this.waterMat.backFaceCulling = false;
     this.waterMat.zOffset = -2;
 
+    // Flowing rivers & canals material with faster directional flow-map normals (leaves waterFoam solely for waterfall!)
+    this.riverFlowMat = new PBRMaterial('riverFlowMat', scene);
+    this.riverFlowMat.albedoColor = new Color3(0.2, 0.54, 0.66);
+    this.riverFlowMat.albedoTexture = this.riverTex;
+    if (textures) {
+      this.riverFlowMat.bumpTexture = textures.waterNormalB;
+      this.riverFlowMat.bumpTexture.level = 0.58;
+    }
+    this.riverFlowMat.roughness = 0.16;
+    this.riverFlowMat.metallic = 0.2;
+    this.riverFlowMat.alpha = 0.92;
+    this.riverFlowMat.backFaceCulling = false;
+    this.riverFlowMat.zOffset = -2;
+
+    // Shared planar MirrorTexture reflecting sky, trees, mosques, bridges & glowing lanterns
+    if (enableMirror) {
+      try {
+        const mt = new MirrorTexture('waterMirrorTex', 512, scene, true);
+        mt.mirrorPlane = new Plane(0, -1, 0, 0);
+        mt.adaptiveBlurKernel = 10;
+        mt.level = 0.55;
+        this.mirrorTex = mt;
+        this.waterMat.reflectionTexture = mt;
+        this.riverFlowMat.reflectionTexture = mt;
+      } catch (err) {
+        console.warn('[WaterManager] Planar mirror unavailable on this renderer:', err);
+      }
+    }
+
     this.bankMat = new PBRMaterial('waterBankMat', scene);
-    this.bankMat.albedoColor = new Color3(0.42, 0.38, 0.3);
-    this.bankMat.roughness = 0.97;
+    if (textures) {
+      this.bankMat.albedoTexture = textures.mossAlbedo;
+      this.bankMat.bumpTexture = textures.mossNormal;
+      this.bankMat.bumpTexture.level = 0.6;
+    } else {
+      this.bankMat.albedoColor = new Color3(0.42, 0.38, 0.3);
+    }
+    this.bankMat.roughness = 0.95;
     this.bankMat.metallic = 0.0;
     this.bankMat.backFaceCulling = false;
 
@@ -101,10 +154,78 @@ export class WaterManager {
     }
   }
 
-  update(dt: number): void {
+  update(dt: number, playerX = 0, playerZ = 0, skyDome?: AbstractMesh | null): void {
     this.time += dt;
-    this.waterTex.uOffset = (this.time * 0.018) % 1;
-    this.waterTex.vOffset = (this.time * 0.012) % 1;
+    // Dual-phase counter-scrolling flow map normals & ripples so water visibly moves!
+    this.waterTex.uOffset = (this.time * 0.022) % 1;
+    this.waterTex.vOffset = (this.time * 0.045) % 1;
+    if (this.waterBump !== this.waterTex) {
+      this.waterBump.uOffset = (-this.time * 0.032) % 1;
+      this.waterBump.vOffset = (this.time * 0.058) % 1;
+    }
+    if (this.riverFlowMat.bumpTexture && this.riverFlowMat.bumpTexture !== this.waterBump) {
+      (this.riverFlowMat.bumpTexture as DynamicTexture).uOffset = (-this.time * 0.04) % 1;
+      (this.riverFlowMat.bumpTexture as DynamicTexture).vOffset = (this.time * 0.24) % 1;
+    }
+
+    // Track planar mirror plane to nearest visible water body & keep renderList clean (no self-reflection)
+    if (this.mirrorTex) {
+      this.mirrorRefreshTimer -= dt;
+      const meshCount = this.scene.meshes.length;
+      if (this.mirrorRefreshTimer > 0 && meshCount === this.lastMeshCount) return;
+      this.mirrorRefreshTimer = 0.25;
+      this.lastMeshCount = meshCount;
+      let bestY = 0;
+      let bestD2 = Infinity;
+      for (const pts of this.activeWaterYByChunk.values()) {
+        for (const pt of pts) {
+          const d2 = (pt.x - playerX) ** 2 + (pt.z - playerZ) ** 2;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestY = pt.y;
+          }
+        }
+      }
+      if (bestD2 < 900 * 900) {
+        this.mirrorTex.mirrorPlane = new Plane(0, -1, 0, bestY);
+        const list: AbstractMesh[] = [];
+        if (skyDome) list.push(skyDome);
+        for (const m of this.scene.meshes) {
+          if (
+            m.isVisible &&
+            m.isEnabled() &&
+            !m.name.startsWith('water_') &&
+            !m.name.startsWith('river_') &&
+            !m.name.startsWith('shaft_') &&
+            !m.name.startsWith('terrain_') &&
+            (m.name.startsWith('bldg_walls_') ||
+              m.name.startsWith('mosque_') ||
+              m.name.startsWith('veg_palms_') ||
+              m.name.startsWith('veg_leaves_') ||
+              m.name.startsWith('veg_bark_') ||
+              m.name.startsWith('hero_') ||
+              m.name.startsWith('bridge_') ||
+              m.name.startsWith('lantern_') ||
+              m.name.startsWith('wf_'))
+          ) {
+            list.push(m);
+          }
+        }
+        this.mirrorTex.renderList = list;
+      } else {
+        this.mirrorTex.renderList = skyDome ? [skyDome] : [];
+      }
+    }
+  }
+
+  setMirrorEnabled(enabled: boolean): void {
+    if (!this.mirrorTex) return;
+    this.waterMat.reflectionTexture = enabled ? this.mirrorTex : null;
+    this.riverFlowMat.reflectionTexture = enabled ? this.mirrorTex : null;
+  }
+
+  unloadChunk(chunkKey: string): void {
+    this.activeWaterYByChunk.delete(chunkKey);
   }
 
   buildChunkWaterAndLanduse(
@@ -121,14 +242,21 @@ export class WaterManager {
     const waterIdx: number[] = [];
     const waterUv: number[] = [];
 
+    const riverPos: number[] = [];
+    const riverIdx: number[] = [];
+    const riverUv: number[] = [];
+
     const bankPos: number[] = [];
     const bankIdx: number[] = [];
     const bankUv: number[] = [];
+    const chunkSamples: Array<{ x: number; z: number; y: number }> = [];
 
     for (const wf of water) {
       for (const ring of wf.polys) {
         if (ring.outer.length < 3) continue;
         waterPolysForTest.push(ring);
+        const p0 = ring.outer[0];
+        chunkSamples.push({ x: p0[0], z: p0[1], y: terrain.sampleHeight(p0[0], p0[1]) + 0.2 });
 
         // Conform water vertices AND subdivided interior triangles to DEM terrain
         // (eliminates grass mounds poking straight through sloped ponds like west of Raja Jhir Dighi!)
@@ -250,13 +378,14 @@ export class WaterManager {
       }
     }
 
-    // Waterways (rivers, canals, drains)
+    // Waterways (rivers, canals, drains) rendered with dedicated fast-scrolling flow map foam material
     for (const ww of waterways) {
       if (ww.p.length < 2) continue;
-      const base = waterPos.length / 3;
-      const hw = Math.max(0.9, ww.w * 0.5);
+      const base = riverPos.length / 3;
+      const hw = Math.max(1.0, ww.w * 0.5);
       for (let i = 0; i < ww.p.length; i++) {
         const [cx, cz] = ww.p[i];
+        if (i === 0) chunkSamples.push({ x: cx, z: cz, y: terrain.sampleHeight(cx, cz) + 0.14 });
         const prev = ww.p[Math.max(0, i - 1)];
         const next = ww.p[Math.min(ww.p.length - 1, i + 1)];
         let tx = next[0] - prev[0];
@@ -266,18 +395,22 @@ export class WaterManager {
         tz /= len;
         const nx = -tz;
         const nz = tx;
-        const y = terrain.sampleHeight(cx, cz) + 0.06;
-        waterPos.push(cx - nx * hw, y, cz - nz * hw, cx + nx * hw, y, cz + nz * hw);
-        waterUv.push(0, i * 0.25, 1, i * 0.25);
+        const y = terrain.sampleHeight(cx, cz) + 0.14;
+        riverPos.push(cx - nx * hw, y, cz - nz * hw, cx + nx * hw, y, cz + nz * hw);
+        riverUv.push(0, i * 0.3, 1, i * 0.3);
         if (i < ww.p.length - 1) {
           const v0 = base + i * 2;
-          waterIdx.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
+          riverIdx.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
         }
       }
     }
 
+    if (chunkSamples.length > 0) this.activeWaterYByChunk.set(chunkKey, chunkSamples);
     if (waterIdx.length > 0) {
       meshes.push(this.buildMesh(`water_${chunkKey}`, waterPos, waterIdx, waterUv, this.waterMat));
+    }
+    if (riverIdx.length > 0) {
+      meshes.push(this.buildMesh(`river_${chunkKey}`, riverPos, riverIdx, riverUv, this.riverFlowMat));
     }
     if (bankIdx.length > 0) {
       meshes.push(this.buildMesh(`water_banks_${chunkKey}`, bankPos, bankIdx, bankUv, this.bankMat));
@@ -359,7 +492,12 @@ export class WaterManager {
   }
 
   dispose(): void {
-    this.waterMat.dispose(true, true);
+    this.activeWaterYByChunk.clear();
+    this.mirrorTex?.dispose();
+    this.waterMat.reflectionTexture = null;
+    this.riverFlowMat.reflectionTexture = null;
+    this.waterMat.dispose();
+    this.riverFlowMat.dispose();
     this.bankMat.dispose();
     for (const m of this.landuseMats.values()) m.dispose();
   }
