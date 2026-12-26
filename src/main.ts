@@ -399,7 +399,14 @@ async function bootstrap(): Promise<void> {
         }
       }
 
-      game.scene.render();
+      try {
+        game.scene.render();
+      } catch (err) {
+        if (!game.disableSsaoOnError(err)) {
+          throw err;
+        }
+        game.scene.render();
+      }
     });
   } catch (err) {
     console.error('[FeniSadar] Fatal bootstrap error:', err);

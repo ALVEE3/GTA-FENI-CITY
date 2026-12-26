@@ -1,6 +1,8 @@
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { Engine } from '@babylonjs/core/Engines/engine';
+import '@babylonjs/core/Engines/Extensions/engine.multiRender';
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine';
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender';
 
 export type RendererBackend = 'webgpu' | 'webgl2' | 'webgl';
 

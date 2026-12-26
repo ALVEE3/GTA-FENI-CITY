@@ -141,6 +141,7 @@ export class GameEngine {
   private defaultPipeline: DefaultRenderingPipeline | null = null;
   private ssaoPipeline: SSAO2RenderingPipeline | null = null;
   private activeCamera: FreeCamera | null = null;
+  private ssaoDisabledOnError = false;
   private currentPreset: GraphicsPreset = 'medium';
   private currentTimeOfDay: TimeOfDay = 'day';
   private sunOffset = new Vector3(140, 210, 120);
@@ -269,6 +270,15 @@ export class GameEngine {
     this.rebuildPipelines();
   }
 
+  disableSsaoOnError(err: unknown): boolean {
+    if (!this.ssaoPipeline) return false;
+    console.warn('[GameEngine] Disabling SSAO2 after runtime render error:', err);
+    this.ssaoDisabledOnError = true;
+    this.ssaoPipeline.dispose();
+    this.ssaoPipeline = null;
+    return true;
+  }
+
   private rebuildPipelines(): void {
     this.ssaoPipeline?.dispose();
     this.ssaoPipeline = null;
@@ -280,22 +290,27 @@ export class GameEngine {
     const isHigh = this.currentPreset === 'high';
 
     // Ambient Occlusion (GTAO-style SSAO2) — darkens crevices where walls, trees, curbs & railings meet
-    try {
-      const ssao = new SSAO2RenderingPipeline(
-        'ssao2Pipe',
-        this.scene,
-        { ssaoRatio: isHigh ? 0.6 : 0.5, blurRatio: 1.0 },
-        [this.activeCamera],
-        false
-      );
-      ssao.totalStrength = 1.15;
-      ssao.radius = 1.8;
-      ssao.samples = isHigh ? 16 : 8;
-      ssao.expensiveBlur = isHigh;
-      ssao.maxZ = 350;
-      this.ssaoPipeline = ssao;
-    } catch (err) {
-      console.warn('[GameEngine] SSAO2 pipeline unavailable on this renderer:', err);
+    const hasMrt = typeof (this.engine as unknown as { createMultipleRenderTarget?: unknown }).createMultipleRenderTarget === 'function';
+    if (!this.ssaoDisabledOnError && hasMrt) {
+      try {
+        const ssao = new SSAO2RenderingPipeline(
+          'ssao2Pipe',
+          this.scene,
+          { ssaoRatio: isHigh ? 0.6 : 0.5, blurRatio: 1.0 },
+          [this.activeCamera],
+          false
+        );
+        ssao.totalStrength = 1.15;
+        ssao.radius = 1.8;
+        ssao.samples = isHigh ? 16 : 8;
+        ssao.expensiveBlur = isHigh;
+        ssao.maxZ = 350;
+        this.ssaoPipeline = ssao;
+      } catch (err) {
+        console.warn('[GameEngine] SSAO2 pipeline unavailable on this renderer:', err);
+      }
+    } else if (!hasMrt) {
+      console.warn('[GameEngine] SSAO2 skipped: renderer lacks createMultipleRenderTarget.');
     }
 
     // HDR Bloom + ACES Filmic Tone Mapping + FXAA (makes glowing HDR lanterns & lamps bloom!)
