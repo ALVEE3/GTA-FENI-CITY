@@ -6,7 +6,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { pointInPolygonWithHoles } from './BuildingManager';
 import type { ProceduralTextures } from './ProceduralTextures';
 import type { TerrainManager } from './TerrainManager';
-import type { BuildingCollider, LanduseFeature, Vec2 } from './types';
+import type { BuildingCollider, LanduseFeature, TreeEntry } from './types';
 import type { WorldCoverSampler } from './WorldCoverSampler';
 
 function mulberry32(seed: number): () => number {
@@ -188,14 +188,16 @@ export class VegetationManager {
 
   buildChunkVegetation(
     chunkKey: string,
-    osmTrees: Vec2[],
+    osmTrees: TreeEntry[],
     landuse: LanduseFeature[],
     terrain: TerrainManager,
     colliders: BuildingCollider[],
     isNearRoad: (x: number, z: number, pad?: number) => boolean,
     isInWater: (x: number, z: number, pad?: number) => boolean,
     density: number,
-    worldCover: WorldCoverSampler | null = null
+    worldCover: WorldCoverSampler | null = null,
+    lod: 0 | 1 = 0,
+    maxTrees = 360
   ): Mesh[] {
     interface TreePlace {
       x: number;
@@ -203,6 +205,7 @@ export class VegetationManager {
       scale: number;
       rot: number;
       kind: 'fractal' | 'palm';
+      heightM: number;
     }
     const positions: TreePlace[] = [];
     const rand = mulberry32(hashKey(chunkKey));
@@ -216,67 +219,86 @@ export class VegetationManager {
       return false;
     };
 
-    const pickKind = (): TreePlace['kind'] => (rand() < 0.24 ? 'palm' : 'fractal');
+    const pickKind = (hM: number): TreePlace['kind'] => {
+      if (hM >= 11.5) return rand() < 0.34 ? 'palm' : 'fractal';
+      return rand() < 0.16 ? 'palm' : 'fractal';
+    };
 
-    // 1. Verified OSM trees
-    for (const [x, z] of osmTrees) {
-      if (isNearRoad(x, z, 2.6) || isInWater(x, z, 2.5) || insideAnyBuilding(x, z)) continue;
-      positions.push({ x, z, scale: 0.9 + rand() * 0.5, rot: rand() * Math.PI * 2, kind: pickKind() });
+    // 1. Verified OSM trees + individual Meta/WRI 1 m satellite canopy peak trees ([x, z, heightM])
+    const cap = Math.max(24, Math.min(maxTrees, Math.round(maxTrees * Math.max(0.25, Math.min(1.0, density)))));
+    const hasDenseCanopyData = osmTrees.length >= 25;
+    const sortedTrees = hasDenseCanopyData && osmTrees.length > cap
+      ? [...osmTrees].sort((a, b) => (b[2] ?? 8) - (a[2] ?? 8))
+      : osmTrees;
+
+    for (const entry of sortedTrees) {
+      if (positions.length >= cap) break;
+      const x = entry[0];
+      const z = entry[1];
+      const rawH = entry.length >= 3 && typeof entry[2] === 'number' ? entry[2] : 8.5 + rand() * 3.0;
+      const hM = Math.max(3.2, Math.min(28.0, rawH));
+      if (isNearRoad(x, z, 2.2) || isInWater(x, z, 1.8) || insideAnyBuilding(x, z)) continue;
+      // Scale relative to default ~8.5 m broadleaf / palm crown height
+      const scale = Math.max(0.55, Math.min(2.1, hM / 8.5));
+      positions.push({ x, z, scale, rot: rand() * Math.PI * 2, kind: pickKind(hM), heightM: hM });
     }
 
-    // 2. Mapped park/wood/orchard/garden polygons
-    const maxPolyScatter = Math.round(64 * Math.max(0.2, Math.min(1.0, density)));
-    let added = 0;
-    for (const lu of landuse) {
-      if (!['wood', 'forest', 'orchard', 'park', 'garden'].includes(lu.k)) continue;
-      const target = lu.k === 'wood' || lu.k === 'forest' ? 18 : 10;
-      for (const poly of lu.polys) {
-        if (poly.outer.length < 3 || added >= maxPolyScatter) continue;
-        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-        for (const [x, z] of poly.outer) {
-          if (x < minX) minX = x; if (x > maxX) maxX = x;
-          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-        }
-        let placed = 0;
-        for (let t = 0; t < Math.min(64, target * 4) && placed < target && added < maxPolyScatter; t++) {
-          const x = minX + rand() * (maxX - minX);
-          const z = minZ + rand() * (maxZ - minZ);
-          if (!pointInPolygonWithHoles(x, z, poly.outer, poly.holes)) continue;
-          if (worldCover) {
-            const wc = worldCover.sampleClass(x, z);
-            if (wc === 40 || wc === 80 || wc === 90) continue;
+    // 2. Fallback scatter ONLY when a chunk lacks dense Meta/WRI 1 m canopy peaks
+    if (!hasDenseCanopyData) {
+      const maxPolyScatter = Math.round(64 * Math.max(0.2, Math.min(1.0, density)));
+      let added = 0;
+      for (const lu of landuse) {
+        if (!['wood', 'forest', 'orchard', 'park', 'garden'].includes(lu.k)) continue;
+        const target = lu.k === 'wood' || lu.k === 'forest' ? 18 : 10;
+        for (const poly of lu.polys) {
+          if (poly.outer.length < 3 || added >= maxPolyScatter) continue;
+          let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+          for (const [x, z] of poly.outer) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
           }
-          if (isNearRoad(x, z, 3.2) || isInWater(x, z, 2.8) || insideAnyBuilding(x, z)) continue;
-          positions.push({ x, z, scale: 0.85 + rand() * 0.7, rot: rand() * Math.PI * 2, kind: pickKind() });
-          placed++; added++;
+          let placed = 0;
+          for (let t = 0; t < Math.min(64, target * 4) && placed < target && added < maxPolyScatter; t++) {
+            const x = minX + rand() * (maxX - minX);
+            const z = minZ + rand() * (maxZ - minZ);
+            if (!pointInPolygonWithHoles(x, z, poly.outer, poly.holes)) continue;
+            if (worldCover) {
+              const wc = worldCover.sampleClass(x, z);
+              if (wc === 40 || wc === 80 || wc === 90) continue;
+            }
+            if (isNearRoad(x, z, 3.2) || isInWater(x, z, 2.8) || insideAnyBuilding(x, z)) continue;
+            const sc = 0.85 + rand() * 0.7;
+            positions.push({ x, z, scale: sc, rot: rand() * Math.PI * 2, kind: pickKind(sc * 8.5), heightM: sc * 8.5 });
+            placed++; added++;
+          }
         }
       }
-    }
 
-    // 3. Satellite-guided ESA WorldCover 10 m homestead forest groves & canopy belts
-    const [cxStr, czStr] = chunkKey.split('_');
-    const cx = Number(cxStr);
-    const cz = Number(czStr);
-    if (Number.isFinite(cx) && Number.isFinite(cz)) {
-      const x0 = cx * 512;
-      const z0 = cz * 512;
-      const dens = Math.max(0.25, Math.min(1.0, density));
-      const urbanThrottle = colliders.length > 650 ? 0.5 : colliders.length > 350 ? 0.75 : 1.0;
-      const target = Math.round((worldCover ? 115 : 52) * dens * urbanThrottle);
-      let placed = 0;
-      for (let t = 0; t < target * 7 && placed < target; t++) {
-        const x = x0 + 8 + rand() * 496;
-        const z = z0 + 8 + rand() * 496;
-        if (worldCover) {
-          const cls = worldCover.sampleClass(x, z);
-          if (cls !== 10 && !(cls === 20 && rand() < 0.28)) continue;
-        } else if (colliders.length >= 480) {
-          break;
+      const [cxStr, czStr] = chunkKey.split('_');
+      const cx = Number(cxStr);
+      const cz = Number(czStr);
+      if (Number.isFinite(cx) && Number.isFinite(cz)) {
+        const x0 = cx * 512;
+        const z0 = cz * 512;
+        const dens = Math.max(0.25, Math.min(1.0, density));
+        const urbanThrottle = colliders.length > 650 ? 0.5 : colliders.length > 350 ? 0.75 : 1.0;
+        const target = Math.round((worldCover ? 115 : 52) * dens * urbanThrottle);
+        let placed = 0;
+        for (let t = 0; t < target * 7 && placed < target; t++) {
+          const x = x0 + 8 + rand() * 496;
+          const z = z0 + 8 + rand() * 496;
+          if (worldCover) {
+            const cls = worldCover.sampleClass(x, z);
+            if (cls !== 10 && !(cls === 20 && rand() < 0.28)) continue;
+          } else if (colliders.length >= 480) {
+            break;
+          }
+          if (isNearRoad(x, z, 3.8) || isInWater(x, z, 3.2) || insideAnyBuilding(x, z)) continue;
+          const frac = worldCover ? worldCover.sampleTreeCoverFraction(x, z) : 0.6;
+          const sc = 0.78 + frac * 0.45 + rand() * 0.5;
+          positions.push({ x, z, scale: sc, rot: rand() * Math.PI * 2, kind: pickKind(sc * 8.5), heightM: sc * 8.5 });
+          placed++;
         }
-        if (isNearRoad(x, z, 3.8) || isInWater(x, z, 3.2) || insideAnyBuilding(x, z)) continue;
-        const frac = worldCover ? worldCover.sampleTreeCoverFraction(x, z) : 0.6;
-        positions.push({ x, z, scale: 0.78 + frac * 0.45 + rand() * 0.5, rot: rand() * Math.PI * 2, kind: pickKind() });
-        placed++;
       }
     }
 
@@ -347,6 +369,22 @@ export class VegetationManager {
     for (let i = 0; i < positions.length; i++) {
       const p = positions[i];
       const groundY = terrain.sampleHeight(p.x, p.z);
+
+      // LOD1 (far rings): ~10x lighter single trunk + crossed alpha-cutout canopy impostor scaled to measured height!
+      if (lod === 1) {
+        const th = p.heightM * 0.56;
+        const cr = Math.max(2.0, p.scale * 3.1);
+        pushBranchSegment(barkBuf, p.x, groundY - 0.2, p.z, p.x, groundY + th, p.z, 0.28 * p.scale, 0.16 * p.scale, 4, 0.8);
+        const cy = groundY + p.heightM * 0.7;
+        const targetBuf = p.kind === 'palm' ? palmBuf : leafBuf;
+        for (let k = 0; k < 2; k++) {
+          const yaw = p.rot + k * Math.PI * 0.5;
+          const ca = Math.cos(yaw);
+          const sa = Math.sin(yaw);
+          pushQuadCard(targetBuf, p.x, cy, p.z, ca * cr, 0, sa * cr, 0, cr * 0.92, 0, -sa, 0.35, ca);
+        }
+        continue;
+      }
 
       if (p.kind === 'palm') {
         // Slightly curved slender ringed palm trunk (3 segments) + 7 feathered alpha-masked frond cards
@@ -432,12 +470,12 @@ export class VegetationManager {
       out.push(m);
     };
 
-    emit(barkBuf, `veg_bark_${chunkKey}`, this.barkMat, true);
-    emit(leafBuf, `veg_leaves_${chunkKey}`, this.leafMat, true);
-    emit(palmBuf, `veg_palms_${chunkKey}`, this.palmMat, true);
+    emit(barkBuf, `veg_bark_${chunkKey}`, this.barkMat, lod === 0);
+    emit(leafBuf, `veg_leaves_${chunkKey}`, this.leafMat, lod === 0);
+    emit(palmBuf, `veg_palms_${chunkKey}`, this.palmMat, lod === 0);
     emit(fernBuf, `veg_ferns_${chunkKey}`, this.fernMat, false);
     emit(vineBuf, `veg_vines_${chunkKey}`, this.vineMat, false);
-    emit(rockBuf, `veg_moss_rocks_${chunkKey}`, this.mossRockMat, true);
+    emit(rockBuf, `veg_moss_rocks_${chunkKey}`, this.mossRockMat, lod === 0);
     return out;
   }
 

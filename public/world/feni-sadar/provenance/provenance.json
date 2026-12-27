@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T20:45:35+00:00",
+  "generatedAt": "2026-12-27T06:21:51+00:00",
   "acquiredDatasets": [
     {
       "dataset": "HDX COD-AB Bangladesh Subnational Administrative Boundaries",
@@ -194,6 +194,60 @@
       "added": 8,
       "duplicatesSkipped": 0,
       "sha256": "2c54d62579344e85d567fdf12480a1f3e4eb0cbab314b01492ee8feb7dfd4b34"
+    }
+  },
+  "openLayersMerge": {
+    "generatedAt": "2026-12-27T06:17:19+00:00",
+    "buildings": {
+      "osm": 78980,
+      "added": 67499,
+      "skippedOverlap": 78824,
+      "osmHeightsUpgraded": 1,
+      "addedBySource": {
+        "microsoft_ml": 22809,
+        "google_open_buildings": 44690
+      },
+      "total": 146479
+    },
+    "roads": {
+      "base": 6847,
+      "added": 3,
+      "addedKm": 0.64,
+      "skipped": 8134,
+      "total": 6850
+    },
+    "water": {
+      "waterPolysOsm": 729,
+      "waterPolysTotal": 1260,
+      "waterAreaHa": 1049.8,
+      "waterwaysOsm": 88,
+      "waterwaysTotal": 88,
+      "waterwaysKm": 158.0,
+      "addedBySource": {
+        "esa_worldcover_water": 295,
+        "jrc_gsw_water": 34,
+        "esri_2023_water": 202
+      }
+    },
+    "landuse": {
+      "landuseOsm": 439,
+      "landuseAdded": 7,
+      "landuseTotal": 446,
+      "esri2023PixelsUpdated": 264855
+    }
+  },
+  "canopyTrees": {
+    "generatedAt": "2026-12-27T06:19:46+00:00",
+    "osmTrees": 381,
+    "rawCanopyPeaksAfterMasks": 239516,
+    "canopyPeaksExported": 236669,
+    "maxPerChunkCap": 360,
+    "totalTrees": 237050,
+    "heightStatsM": {
+      "min": 3.0,
+      "median": 11.0,
+      "p95": 17.0,
+      "max": 32.0
     }
   },
   "missingManualDatasets": [

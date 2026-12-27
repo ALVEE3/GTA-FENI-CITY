@@ -218,31 +218,39 @@ def main() -> int:
     write_json(runtime_dir / "terrain/terrain-index.json", terrain_index, indent=None)
     print(f"  Exported {len(terrain_chunks_meta)} terrain chunks (.f32, {grid_n}x{grid_n} each)")
 
-    # 3. Load clipped/merged vector layers (prefer LGED-merged roads & POIs when available)
+    # 3. Load clipped/merged vector layers (prefer open-dataset merged layers when available)
     roads_file = inter_dir / "roads_merged.gpkg" if (inter_dir / "roads_merged.gpkg").exists() else inter_dir / "roads_clipped.gpkg"
     pois_file = inter_dir / "pois_merged.gpkg" if (inter_dir / "pois_merged.gpkg").exists() else inter_dir / "pois_clipped.gpkg"
+    buildings_file = inter_dir / "buildings_merged.gpkg" if (inter_dir / "buildings_merged.gpkg").exists() else inter_dir / "buildings_clipped.gpkg"
+    water_file = inter_dir / "water_polys_merged.gpkg" if (inter_dir / "water_polys_merged.gpkg").exists() else inter_dir / "water_polys_clipped.gpkg"
+    waterways_file = inter_dir / "waterways_merged.gpkg" if (inter_dir / "waterways_merged.gpkg").exists() else inter_dir / "waterways_clipped.gpkg"
+    landuse_file = inter_dir / "landuse_merged.gpkg" if (inter_dir / "landuse_merged.gpkg").exists() else inter_dir / "landuse_clipped.gpkg"
+    trees_file = inter_dir / "trees_canopy_merged.gpkg" if (inter_dir / "trees_canopy_merged.gpkg").exists() else inter_dir / "trees_clipped.gpkg"
     roads_gdf = gpd.read_file(roads_file)
+    pois_gdf = gpd.read_file(pois_file)
     rails_gdf = gpd.read_file(inter_dir / "rails_clipped.gpkg")
-    water_gdf = gpd.read_file(inter_dir / "water_polys_clipped.gpkg")
+    water_gdf = gpd.read_file(water_file)
     if "source" not in water_gdf.columns:
         water_gdf["source"] = "osm"
-    wc_water_path = inter_dir / "water_worldcover_extra.gpkg"
-    wc_water_added = 0
-    if wc_water_path.exists():
-        wc_wat = gpd.read_file(wc_water_path)
-        if not wc_wat.empty:
-            wc_water_added = len(wc_wat)
-            water_gdf = gpd.GeoDataFrame(
-                gpd.pd.concat([water_gdf, wc_wat], ignore_index=True),
-                crs=cfg["targetCrs"],
-            )
-    waterways_gdf = gpd.read_file(inter_dir / "waterways_clipped.gpkg")
-    buildings_gdf = gpd.read_file(inter_dir / "buildings_clipped.gpkg")
-    landuse_gdf = gpd.read_file(inter_dir / "landuse_clipped.gpkg")
-    trees_gdf = gpd.read_file(inter_dir / "trees_clipped.gpkg")
+    wc_water_added = int((water_gdf["source"] != "osm").sum())
+    if water_file.name != "water_polys_merged.gpkg":
+        wc_water_path = inter_dir / "water_worldcover_extra.gpkg"
+        if wc_water_path.exists():
+            wc_wat = gpd.read_file(wc_water_path)
+            if not wc_wat.empty:
+                wc_water_added = len(wc_wat)
+                water_gdf = gpd.GeoDataFrame(
+                    gpd.pd.concat([water_gdf, wc_wat], ignore_index=True),
+                    crs=cfg["targetCrs"],
+                )
+    waterways_gdf = gpd.read_file(waterways_file)
+    if "source" not in waterways_gdf.columns:
+        waterways_gdf["source"] = "osm"
+    buildings_gdf = gpd.read_file(buildings_file)
+    landuse_gdf = gpd.read_file(landuse_file)
+    trees_gdf = gpd.read_file(trees_file)
     barriers_gdf = gpd.read_file(inter_dir / "barriers_clipped.gpkg")
     lamps_gdf = gpd.read_file(inter_dir / "lamps_clipped.gpkg")
-    pois_gdf = gpd.read_file(pois_file)
     places_gdf = gpd.read_file(inter_dir / "places_clipped.gpkg")
     empty_gdf = gpd.GeoDataFrame({"sourceId": []}, geometry=gpd.GeoSeries([], crs=cfg["targetCrs"]), crs=cfg["targetCrs"])
     power_towers_gdf = gpd.read_file(inter_dir / "power_towers_clipped.gpkg") if (inter_dir / "power_towers_clipped.gpkg").exists() else empty_gdf
@@ -339,6 +347,8 @@ def main() -> int:
             "inUpazila": bool(row["inUpazila"]),
         })
 
+    # Sort chunk roads & buildings so OSM rows always precede secondary sources (preserving world-data assertions & priority)
+    # Also note export_chunks preserves source ordering from GeoPackage concatenation (OSM first).
     # 5. Export FULL Feni Sadar Upazila + Buffer Chunks (spatial-indexed for speed)
     full_mode = bool(cfg.get("exportFullUpazila", True))
     if full_mode:
@@ -375,8 +385,13 @@ def main() -> int:
         "roads": 0,
         "roadsOsm": 0,
         "roadsLged": 0,
+        "roadsOverture": 0,
         "rails": 0,
         "buildings": 0,
+        "buildingsOsm": 0,
+        "buildingsGoogle": 0,
+        "buildingsMicrosoft": 0,
+        "buildingsOverture": 0,
         "buildingsVerifiedHeight": 0,
         "buildingsLevelsEstimated": 0,
         "buildingsClassEstimated": 0,
@@ -385,6 +400,8 @@ def main() -> int:
         "waterways": 0,
         "landuse": 0,
         "trees": 0,
+        "treesOsm": int((trees_gdf["source"] == "osm").sum()) if "source" in trees_gdf.columns else len(trees_gdf),
+        "treesCanopy1m": int((trees_gdf["source"] == "meta_wri_chm_1m").sum()) if "source" in trees_gdf.columns else 0,
         "barriers": 0,
         "lamps": 0,
         "pois": 0,
@@ -421,6 +438,8 @@ def main() -> int:
                         for seg in _extract_lines(row.geometry, origin):
                             if src_name == "lged":
                                 slice_totals["roadsLged"] += 1
+                            elif src_name == "overture":
+                                slice_totals["roadsOverture"] += 1
                             else:
                                 slice_totals["roadsOsm"] += 1
                             c_roads.append({
@@ -438,6 +457,7 @@ def main() -> int:
                                 "u": bool(row["inUpazila"]),
                                 "p": seg,
                             })
+                    c_roads.sort(key=lambda r: 0 if r["source"] == "osm" else 1 if r["source"] == "lged" else 2)
 
             c_rails = []
             if rl_sindex is not None:
@@ -465,10 +485,19 @@ def main() -> int:
                             continue
                         rep = row.geometry.representative_point()
                         base_y = round(sample_elev_utm(rep.x, rep.y) - origin["H0"], 2)
+                        b_src_name = str(row["source"])
+                        if b_src_name == "google_open_buildings":
+                            slice_totals["buildingsGoogle"] += 1
+                        elif b_src_name == "microsoft_ml":
+                            slice_totals["buildingsMicrosoft"] += 1
+                        elif b_src_name == "overture":
+                            slice_totals["buildingsOverture"] += 1
+                        else:
+                            slice_totals["buildingsOsm"] += 1
                         hs = str(row["heightSource"])
-                        if hs == "verified_osm_height":
+                        if hs in ("verified_osm_height", "overture_height"):
                             slice_totals["buildingsVerifiedHeight"] += 1
-                        elif hs == "estimated_from_osm_levels":
+                        elif hs in ("estimated_from_osm_levels", "estimated_from_overture_floors"):
                             slice_totals["buildingsLevelsEstimated"] += 1
                         else:
                             slice_totals["buildingsClassEstimated"] += 1
@@ -486,6 +515,7 @@ def main() -> int:
                             "u": bool(row["inUpazila"]),
                             "polys": rings,
                         })
+                    c_buildings.sort(key=lambda b: 0 if b["source"] == "osm" else 1)
 
             c_water = []
             if w_sindex is not None:
@@ -537,7 +567,14 @@ def main() -> int:
             if t_sindex is not None:
                 cand = trees_gdf.iloc[list(t_sindex.intersection(cbox.bounds))]
                 if not cand.empty:
-                    c_trees = [_xy_to_game(pt.x, pt.y, origin) for pt in cand[cand.geometry.within(cbox)].geometry]
+                    t_sel = cand[cand.geometry.within(cbox)]
+                    has_h = "heightM" in t_sel.columns
+                    for _, trow in t_sel.iterrows():
+                        gx, gz = _xy_to_game(trow.geometry.x, trow.geometry.y, origin)
+                        if has_h and trow["heightM"] is not None:
+                            c_trees.append([gx, gz, round(float(trow["heightM"]), 1)])
+                        else:
+                            c_trees.append([gx, gz])
 
             c_barriers = []
             if bar_sindex is not None:

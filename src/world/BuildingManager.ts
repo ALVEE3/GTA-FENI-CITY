@@ -243,7 +243,8 @@ export class BuildingManager {
     chunkKey: string,
     buildings: BuildingFeature[],
     shadowGenerator: ShadowGenerator | null,
-    isOnMajorRoad?: (x: number, z: number) => boolean
+    isOnMajorRoad?: (x: number, z: number) => boolean,
+    lod: 0 | 1 = 0
   ): { meshes: Mesh[]; colliders: BuildingCollider[] } {
     const meshes: Mesh[] = [];
     const colliders: BuildingCollider[] = [];
@@ -369,6 +370,8 @@ export class BuildingManager {
         const spanX = maxX - minX;
         const spanZ = maxZ - minZ;
         if (spanX < 1.2 || spanZ < 1.2) continue;
+        // Far LOD skips tiny outbuildings/kiosks (< 12 m2 bbox) for fast rendering across outer chunk rings
+        if (lod === 1 && !isMosque && !isBrickKiln && spanX * spanZ < 12) continue;
 
         // Skip misplaced OSM footprints sitting on a paved road (centroid)
         // OR large wings sticking far into a paved road corridor (edge midpoints)
@@ -417,21 +420,26 @@ export class BuildingManager {
         const yPlinthTop = b.baseY + PLINTH_HEIGHT_M;
         const yTop = b.baseY + h;
 
-        // Plain concrete ground plinth hides foundation skirt (zero buried windows in grass)
-        appendWallRing(plinthBuf, ring.outer, yBottom, yPlinthTop, BAY_TILE_M, FLOOR_TILE_M, false, false);
-        for (const hole of ring.holes) {
-          appendWallRing(plinthBuf, hole, yBottom, yPlinthTop, BAY_TILE_M, FLOOR_TILE_M, true, false);
+        if (lod === 0) {
+          // Plain concrete ground plinth hides foundation skirt (zero buried windows in grass)
+          appendWallRing(plinthBuf, ring.outer, yBottom, yPlinthTop, BAY_TILE_M, FLOOR_TILE_M, false, false);
+          for (const hole of ring.holes) {
+            appendWallRing(plinthBuf, hole, yBottom, yPlinthTop, BAY_TILE_M, FLOOR_TILE_M, true, false);
+          }
+          // Windowed facade starts strictly above the concrete plinth with per-edge UV bay reset
+          appendWallRing(wallBuf, ring.outer, yPlinthTop, yTop, BAY_TILE_M, FLOOR_TILE_M, false, true);
+          for (const hole of ring.holes) {
+            appendWallRing(wallBuf, hole, yPlinthTop, yTop, BAY_TILE_M, FLOOR_TILE_M, true, true);
+          }
+        } else {
+          // Far LOD1: single continuous extruded wall (no split plinth ring)
+          appendWallRing(wallBuf, ring.outer, yBottom, yTop, BAY_TILE_M, FLOOR_TILE_M, false, false);
         }
 
-        // Windowed facade starts strictly above the concrete plinth with per-edge UV bay reset
-        appendWallRing(wallBuf, ring.outer, yPlinthTop, yTop, BAY_TILE_M, FLOOR_TILE_M, false, true);
-        for (const hole of ring.holes) {
-          appendWallRing(wallBuf, hole, yPlinthTop, yTop, BAY_TILE_M, FLOOR_TILE_M, true, true);
-        }
-
-        // Classic corrugated tin (CGI) roofs on small rural houses/huts (distinctive Feni village silhouette)
+        // Classic corrugated tin (CGI) roofs on small rural houses/huts (near LOD0 only)
         const approxArea = spanX * spanZ;
         const useTinRoof =
+          lod === 0 &&
           !isMosque &&
           !isComm &&
           !isTemple &&
@@ -467,7 +475,7 @@ export class BuildingManager {
           }
         }
 
-        if (isMosque && spanX >= 6 && spanZ >= 6) {
+        if (isMosque && spanX >= 6 && spanZ >= 6 && (lod === 0 || approxArea >= 140)) {
           const mcx = (minX + maxX) * 0.5;
           const mcz = (minZ + maxZ) * 0.5;
           const domeR = Math.min(4.4, Math.min(spanX, spanZ) * 0.28);
@@ -539,7 +547,7 @@ export class BuildingManager {
     for (const [mat, buf] of wallBuckets.entries()) {
       if (buf.idx.length === 0) continue;
       const mesh = this.buildMeshFromBuffer(`bldg_walls_${chunkKey}_${groupIdx++}`, buf, mat);
-      if (shadowGenerator) {
+      if (shadowGenerator && lod === 0) {
         shadowGenerator.addShadowCaster(mesh);
       }
       meshes.push(mesh);

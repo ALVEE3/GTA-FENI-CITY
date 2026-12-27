@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T20:45:35+00:00",
+  "generatedAt": "2026-12-27T06:21:51+00:00",
   "adminVerification": {
     "officialHdxAdm3Columns": [
       "adm3_pcode",
@@ -347,24 +347,85 @@
       "sha256": "2c54d62579344e85d567fdf12480a1f3e4eb0cbab314b01492ee8feb7dfd4b34"
     }
   },
+  "openLayersMerge": {
+    "generatedAt": "2026-12-27T06:17:19+00:00",
+    "buildings": {
+      "osm": 78980,
+      "added": 67499,
+      "skippedOverlap": 78824,
+      "osmHeightsUpgraded": 1,
+      "addedBySource": {
+        "microsoft_ml": 22809,
+        "google_open_buildings": 44690
+      },
+      "total": 146479
+    },
+    "roads": {
+      "base": 6847,
+      "added": 3,
+      "addedKm": 0.64,
+      "skipped": 8134,
+      "total": 6850
+    },
+    "water": {
+      "waterPolysOsm": 729,
+      "waterPolysTotal": 1260,
+      "waterAreaHa": 1049.8,
+      "waterwaysOsm": 88,
+      "waterwaysTotal": 88,
+      "waterwaysKm": 158.0,
+      "addedBySource": {
+        "esa_worldcover_water": 295,
+        "jrc_gsw_water": 34,
+        "esri_2023_water": 202
+      }
+    },
+    "landuse": {
+      "landuseOsm": 439,
+      "landuseAdded": 7,
+      "landuseTotal": 446,
+      "esri2023PixelsUpdated": 264855
+    }
+  },
+  "canopyTrees": {
+    "generatedAt": "2026-12-27T06:19:46+00:00",
+    "osmTrees": 381,
+    "rawCanopyPeaksAfterMasks": 239516,
+    "canopyPeaksExported": 236669,
+    "maxPerChunkCap": 360,
+    "totalTrees": 237050,
+    "heightStatsM": {
+      "min": 3.0,
+      "median": 11.0,
+      "p95": 17.0,
+      "max": 32.0
+    }
+  },
   "exportSummary": {
-    "generatedAt": "2026-12-26T20:45:34+00:00",
+    "generatedAt": "2026-12-27T06:21:50+00:00",
     "terrainChunks": 1257,
-    "verticalSliceChunks": 1250,
+    "verticalSliceChunks": 1254,
     "sliceTotals": {
-      "roads": 12512,
+      "roads": 12517,
       "roadsOsm": 8191,
       "roadsLged": 4321,
+      "roadsOverture": 5,
       "rails": 196,
-      "buildings": 78969,
+      "buildings": 146468,
+      "buildingsOsm": 78969,
+      "buildingsGoogle": 44690,
+      "buildingsMicrosoft": 22809,
+      "buildingsOverture": 0,
       "buildingsVerifiedHeight": 4,
-      "buildingsLevelsEstimated": 266,
-      "buildingsClassEstimated": 78699,
-      "waterPolys": 1450,
-      "waterWorldcoverExtra": 295,
+      "buildingsLevelsEstimated": 267,
+      "buildingsClassEstimated": 146197,
+      "waterPolys": 1917,
+      "waterWorldcoverExtra": 531,
       "waterways": 497,
-      "landuse": 867,
-      "trees": 381,
+      "landuse": 877,
+      "trees": 237050,
+      "treesOsm": 381,
+      "treesCanopy1m": 236669,
       "barriers": 0,
       "lamps": 0,
       "pois": 358,
@@ -378,12 +439,12 @@
     "overviewCounts": {
       "majorRoads": 688,
       "rails": 32,
-      "water": 1231,
+      "water": 2192,
       "waterways": 98,
       "pois": 358,
       "places": 9
     }
   },
   "warnings": [],
-  "honestyStatement": "Ordinary building heights lacking OSM height tags are explicitly labeled 'estimated_from_osm_levels' or 'estimated_from_class'. LGED rural roads/POIs from HDX are deduplicated against OSM (12 m road buffer / 35 m POI buffer) and explicitly tagged source='lged'. Survey of Bangladesh / NSDI vector layers remain pending manual registration."
+  "honestyStatement": "Ordinary building heights lacking OSM/Overture height tags are explicitly labeled 'estimated_from_osm_levels', 'estimated_from_overture_floors', 'estimated_from_area', or 'estimated_from_class'. Google Open Buildings, Microsoft ML Building Footprints, Overture Maps roads/water/land_use, JRC Global Surface Water, Esri 2023 10m land cover, and Meta/WRI 1m canopy height peaks are deduplicated against OpenStreetMap and tagged by source. Survey of Bangladesh / NSDI vector layers remain pending manual registration."
 }

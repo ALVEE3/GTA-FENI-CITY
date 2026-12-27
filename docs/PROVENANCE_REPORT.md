@@ -1,7 +1,7 @@
 # GIS Source Provenance and Quality-Control Report — Feni Sadar Upazila
 
-**World Version:** `0.2.0-full-upazila`  
-**Generated:** `2026-12-24T22:33:29+00:00`  
+**World Version:** `0.3.0-open-satellite-full`  
+**Generated:** `2026-12-27`  
 **Target Projected CRS:** `EPSG:32646` (WGS 84 / UTM Zone 46N, metres)  
 **Survey of Bangladesh Reference:** `BUTM 2010` (`+proj=tmerc +lat_0=0 +lon_0=90 +k=0.9996 +x_0=500000 +y_0=0 +datum=WGS84 +units=m +no_defs`)  
 **Vertical Datum:** `EGM2008` (`EPSG:3855`, Copernicus DEM GLO-30 orthometric)
@@ -31,18 +31,28 @@
   - HDX COD-AB vs OSM Nominatim: IoU `0.84148` (sym. diff `37.933 km²`)
   - HDX COD-AB vs geoBoundaries ADM4 dissolved: IoU `0.91674` (sym. diff `18.632 km²`)
 
-## 3. OSM + LGED Deduplication & Full-Upazila Runtime Totals
+## 3. Multi-Source Open Dataset Deduplication & Full-Upazila Runtime Totals (`v0.3.0-open-satellite-full`)
 
-- **Roads (`6,847` segments, `2,402.33 km`, `0` missing IDs, `0` invalid geometries):**
+- **Roads (`6,850` unique segments, `2,402.97 km`, `0` missing IDs, `0` invalid geometries, `94.74%` largest connected component):**
   - OSM retained: `4,681` segments (`1,500.99 km`)
-  - LGED clipped candidates: `2,256` segments → `59` duplicates skipped (`15.63 km`, ≥60% within `12 m` of OSM); **`+2,166` unique rural roads added (`900.34 km`)** labeled `source: "lged"` (`Upazila Road`, `Union Road`, `Village Road A/B`, `Pucca`/`Katcha`).
-  - **Topological endpoint snapping:** `223` dangling LGED endpoints snapped within `28 m` to verified OSM road vertices (guarded by geometry validity checks), raising largest connected component from `63.36%` → **`94.77%`**!
-- **POIs (`358` total):** `241` OSM + **`+109` LGED GPS-surveyed schools** + **`+8` LGED health facilities** (transformed from `BangladeshTM WGS1984` / BUTM 2010 → `EPSG:32646`).
-- **Buildings (`78,969` exported, `63,250` inside official Upazila, `15,730` buffer-only):**
-  - Verified OSM `height`: **`4`**
-  - Estimated from OSM `building:levels`: **`266`**
-  - Estimated from class fallback: **`78,699`**
-- **Other Layers:** `1,257` terrain chunks (`512 m × 512 m`, `65 × 65` Float32), `1,250` vector chunks (`52.34 MB` total runtime folder), `1,004` chunk-clipped water polys, `497` waterways, `860` landuse polys, `381` real OSM trees, `196` rail segments.
+  - LGED unique rural roads added: `+2,166` (`900.34 km`, `59` duplicates skipped, `223` dangling endpoints snapped within `28 m`)
+  - Overture Maps `2026-12-16.0` (TomTom/OSM): `+3` unique segments (`0.64 km`, `8,134` duplicates skipped)
+- **Buildings (`146,479` merged / `146,468` chunk-exported):**
+  - OpenStreetMap: `78,969` (with `12` mosque footprints auto-promoted from verified mosque POIs)
+  - Google Open Buildings v3 (via Overture, CC BY 4.0): **`+44,690`**
+  - Microsoft ML Building Footprints (via Overture, ODbL 1.0): **`+22,809`** (`78,824` duplicates skipped, `1` OSM height upgraded)
+  - Height sources: `4` verified, `267` from floors/levels, `146,197` estimated from class/area
+- **Individual Real Trees (`237,050` exported):**
+  - OpenStreetMap mapped trees: `381`
+  - **Meta / WRI 1 m Global Canopy Height** (`2 m` UTM mosaic, CC BY 4.0): **`+236,669`** local-maxima crowns masked clear of buildings, roads & water (height `min 3.0 m`, `median 11.0 m`, `p95 17.0 m`, `max 32.0 m`)
+- **Water Bodies (`1,260` merged polygons = `1,049.8 ha`, `1,917` chunk-clipped; `88` unique waterways = `158.0 km`):**
+  - OpenStreetMap: `729` (`571.2 ha`)
+  - ESA WorldCover 2021 (`80`/`90`): `+295`
+  - Esri / Impact Observatory 2023 10 m (`class 1`): `+202`
+  - EC JRC Global Surface Water v1.4 (`occurrence >= 50%`): `+34`
+- **Land Cover & Land Use:** `446` merged polygons (`439` OSM + `7` Overture) + **`264,855` Esri 2023 10 m updated pixels** fused onto ESA WorldCover 2021 (`terrain/worldcover.png` & `map-basemap.webp`)
+- **POIs (`358` total):** `241` OSM + `+109` LGED GPS-surveyed schools + `+8` LGED health facilities
+- **Other Layers:** `1,257` terrain chunks (`512 m × 512 m`, `65 × 65` Float32), `1,254` vector chunks (`82.4 MB` total runtime folder), `196` rail segments, `393` power towers, `10` chimneys, `4` rail platform segments, `162` level crossings, `27` bus stops, `10` historic sites.
 - **Verified Origin/Spawn:** `E0 = 335884.964`, `N0 = 2546081.274`, `H0 = 9.7 m EGM2008` (`23.0150374°N, 91.3985574°E`), snapped `116.24 m` to `Hazi Fazal Master Lane` (`osm:way/584749545`).
 
 ## 4. Pending / Manual Items

@@ -20,6 +20,7 @@ interface ActiveVectorChunk {
   key: string;
   cx: number;
   cz: number;
+  lod: 0 | 1;
   meshes: Mesh[];
   colliders: BuildingCollider[];
   landmarkIds: string[];
@@ -50,12 +51,14 @@ export class WorldManager {
   private readonly activeChunks = new Map<string, ActiveVectorChunk>();
   private readonly pendingKeys = new Set<string>();
   private readonly missingChunkKeys = new Set<string>();
-  private readonly readyToBuild = new Map<string, { cx: number; cz: number; data: ChunkData; prio: number }>();
+  private readonly readyToBuild = new Map<string, { cx: number; cz: number; data: ChunkData; prio: number; lod: 0 | 1 }>();
   private generation = 0;
   private isTeleporting = false;
   private shadowGenerator: ShadowGenerator | null;
   private vegetationDensity: number;
   private activeRadiusChunks = 2;
+  private nearLodRadiusChunks = 1;
+  private maxTreesPerChunk = 240;
   private lastCenterKey = '';
 
   constructor(
@@ -89,13 +92,21 @@ export class WorldManager {
     this.landmarks = new LandmarkManager(scene);
     this.infra = new InfraManager(scene);
     this.heroArchitecture = new LandmarkArchitecture(scene, manifest.coordinateSystem.origin, this.chunkSize, textures);
-    this.vectorLoader = new ChunkLoader<ChunkData | null>(3, 48);
+    this.vectorLoader = new ChunkLoader<ChunkData | null>(3, 64);
   }
 
-  setGraphicsConfig(shadowGenerator: ShadowGenerator | null, radiusChunks: number, vegDensity: number): void {
+  setGraphicsConfig(
+    shadowGenerator: ShadowGenerator | null,
+    radiusChunks: number,
+    vegDensity: number,
+    nearLodRadius = 1,
+    maxTrees = 240
+  ): void {
     this.shadowGenerator = shadowGenerator;
     this.activeRadiusChunks = radiusChunks;
+    this.nearLodRadiusChunks = nearLodRadius;
     this.vegetationDensity = vegDensity;
+    this.maxTreesPerChunk = maxTrees;
     this.lastCenterKey = '';
   }
 
@@ -222,7 +233,8 @@ export class WorldManager {
     coords.sort((a, b) => a.dist - b.dist);
     let done = 0;
     for (const c of coords) {
-      await this.loadChunk(c.cx, c.cz, c.dist);
+      const lod: 0 | 1 = Math.max(Math.abs(c.cx - cc.cx), Math.abs(c.cz - cc.cz)) <= this.nearLodRadiusChunks ? 0 : 1;
+      await this.loadChunk(c.cx, c.cz, c.dist, true, lod);
       done++;
       onProgress?.(done, coords.length);
     }
@@ -256,7 +268,7 @@ export class WorldManager {
       if (bestKey) {
         const item = this.readyToBuild.get(bestKey)!;
         this.readyToBuild.delete(bestKey);
-        this.commitChunkBuild(bestKey, item.cx, item.cz, item.data);
+        this.commitChunkBuild(bestKey, item.cx, item.cz, item.data, item.lod);
       }
     }
 
@@ -274,21 +286,30 @@ export class WorldManager {
       }
     }
 
-    // Unload distant vector chunks strictly beyond active radius (keeps Mohipal/hubs capped cleanly)
+    // Unload distant vector chunks strictly beyond active radius & queue LOD transitions for cached chunks
     for (const [key, ch] of this.activeChunks.entries()) {
-      if (Math.abs(ch.cx - cc.cx) > r || Math.abs(ch.cz - cc.cz) > r) {
+      const cDist = Math.max(Math.abs(ch.cx - cc.cx), Math.abs(ch.cz - cc.cz));
+      if (cDist > r) {
         for (const m of ch.meshes) {
           m.dispose();
         }
         this.water.unloadChunk(key);
         this.landmarks.removeLandmarks(ch.landmarkIds);
         this.activeChunks.delete(key);
+      } else {
+        const desiredLod: 0 | 1 = cDist <= this.nearLodRadiusChunks ? 0 : 1;
+        if (ch.lod !== desiredLod && !this.readyToBuild.has(key)) {
+          const cached = this.vectorLoader.getCached(key);
+          if (cached) {
+            this.readyToBuild.set(key, { cx: ch.cx, cz: ch.cz, data: cached, prio: cDist, lod: desiredLod });
+          }
+        }
       }
     }
     this.terrain.unloadOutside(cc.cx, cc.cz, terrainR);
 
     // Queue surrounding terrain (wider radius) & vector chunks prioritized in movement direction
-    const toLoad: Array<{ cx: number; cz: number; prio: number }> = [];
+    const toLoad: Array<{ cx: number; cz: number; prio: number; lod: 0 | 1 }> = [];
     for (let dz = -r; dz <= r; dz++) {
       for (let dx = -r; dx <= r; dx++) {
         const cx = cc.cx + dx;
@@ -298,12 +319,13 @@ export class WorldManager {
         const dist = Math.hypot(dx, dz);
         const dot = moveDirX * dx + moveDirZ * dz;
         const prio = dist - Math.max(0, dot) * 0.45;
-        toLoad.push({ cx, cz, prio });
+        const lod: 0 | 1 = Math.max(Math.abs(dx), Math.abs(dz)) <= this.nearLodRadiusChunks ? 0 : 1;
+        toLoad.push({ cx, cz, prio, lod });
       }
     }
     toLoad.sort((a, b) => a.prio - b.prio);
     for (const item of toLoad) {
-      void this.loadChunk(item.cx, item.cz, item.prio, false);
+      void this.loadChunk(item.cx, item.cz, item.prio, false, item.lod);
     }
 
     // Horizon terrain ring
@@ -335,7 +357,7 @@ export class WorldManager {
     this.terrain.dispose();
   }
 
-  private async loadChunk(cx: number, cz: number, priority: number, immediate = true): Promise<void> {
+  private async loadChunk(cx: number, cz: number, priority: number, immediate = true, lod: 0 | 1 = 0): Promise<void> {
     const key = `${cx}_${cz}`;
     if (this.activeChunks.has(key) || this.pendingKeys.has(key) || this.readyToBuild.has(key)) return;
     const gen = this.generation;
@@ -363,9 +385,9 @@ export class WorldManager {
       if (gen !== this.generation || !data || this.activeChunks.has(key)) return;
 
       if (immediate) {
-        this.commitChunkBuild(key, cx, cz, data);
+        this.commitChunkBuild(key, cx, cz, data, lod);
       } else {
-        this.readyToBuild.set(key, { cx, cz, data, prio: priority });
+        this.readyToBuild.set(key, { cx, cz, data, prio: priority, lod });
       }
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
@@ -378,8 +400,15 @@ export class WorldManager {
     }
   }
 
-  private commitChunkBuild(key: string, cx: number, cz: number, data: ChunkData): void {
-    if (this.activeChunks.has(key)) return;
+  private commitChunkBuild(key: string, cx: number, cz: number, data: ChunkData, lod: 0 | 1 = 0): void {
+    const existing = this.activeChunks.get(key);
+    if (existing) {
+      if (existing.lod === lod) return;
+      for (const m of existing.meshes) m.dispose();
+      this.water.unloadChunk(key);
+      this.landmarks.removeLandmarks(existing.landmarkIds);
+      this.activeChunks.delete(key);
+    }
     const meshes: Mesh[] = [];
     const roadBuilt = this.roads.buildChunkRoads(key, data.roads, data.rails, this.terrain);
     meshes.push(...roadBuilt.meshes);
@@ -401,8 +430,9 @@ export class WorldManager {
     const bldgBuilt = this.buildings.buildChunkBuildings(
       key,
       data.buildings,
-      this.shadowGenerator,
-      (x, z) => roadBuilt.isNearRoad(x, z, -0.35, false)
+      lod === 0 ? this.shadowGenerator : null,
+      (x, z) => roadBuilt.isNearRoad(x, z, -0.35, false),
+      lod
     );
     meshes.push(...bldgBuilt.meshes);
 
@@ -415,9 +445,11 @@ export class WorldManager {
       roadBuilt.isNearRoad,
       waterBuilt.isInWater,
       this.vegetationDensity,
-      this.worldCover
+      this.worldCover,
+      lod,
+      this.maxTreesPerChunk
     );
-    if (this.shadowGenerator) {
+    if (this.shadowGenerator && lod === 0) {
       for (const vm of vegMeshes) {
         if (vm.metadata?.castShadow !== false) {
           this.shadowGenerator.addShadowCaster(vm);
@@ -451,6 +483,7 @@ export class WorldManager {
       key,
       cx,
       cz,
+      lod,
       meshes,
       colliders: bldgBuilt.colliders,
       landmarkIds: addedLms.map((l) => l.id),

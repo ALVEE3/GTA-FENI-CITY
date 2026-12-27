@@ -24,7 +24,9 @@ export interface PresetConfig {
   fogEnd: number;
   fogDensity: number;
   maxActiveRadiusChunks: number;
+  nearLodRadiusChunks: number;
   vegetationDensity: number;
+  maxTreesPerChunk: number;
 }
 
 export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
@@ -35,7 +37,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
     fogEnd: 650,
     fogDensity: 0.0021,
     maxActiveRadiusChunks: 1,
-    vegetationDensity: 0.35,
+    nearLodRadiusChunks: 0,
+    vegetationDensity: 0.45,
+    maxTreesPerChunk: 140,
   },
   medium: {
     hardwareScaling: 1.0,
@@ -44,7 +48,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
     fogEnd: 950,
     fogDensity: 0.00135,
     maxActiveRadiusChunks: 2,
-    vegetationDensity: 0.7,
+    nearLodRadiusChunks: 1,
+    vegetationDensity: 0.72,
+    maxTreesPerChunk: 240,
   },
   high: {
     hardwareScaling: 1.0,
@@ -53,7 +59,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, PresetConfig> = {
     fogEnd: 1350,
     fogDensity: 0.00102,
     maxActiveRadiusChunks: 3,
+    nearLodRadiusChunks: 1,
     vegetationDensity: 1.0,
+    maxTreesPerChunk: 360,
   },
 };
 

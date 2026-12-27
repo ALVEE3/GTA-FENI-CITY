@@ -24,11 +24,13 @@ def main() -> int:
     origin_info = read_json(inter_dir / "terrain_origin.json")
     export_summary = read_json(inter_dir / "export_summary.json")
     lged_report = read_json(inter_dir / "lged_merge_report.json") if (inter_dir / "lged_merge_report.json").exists() else None
+    open_merge_report = read_json(inter_dir / "open_layers_merge_report.json") if (inter_dir / "open_layers_merge_report.json").exists() else None
+    canopy_report = read_json(inter_dir / "canopy_trees_report.json") if (inter_dir / "canopy_trees_report.json").exists() else None
     full_mode = bool(cfg.get("exportFullUpazila", False))
 
     manifest: dict[str, Any] = {
         "schemaVersion": "1.0.0",
-        "worldVersion": "0.2.0-full-upazila" if full_mode else "0.1.0-vertical-slice",
+        "worldVersion": "0.3.0-open-satellite-full" if open_merge_report else ("0.2.0-full-upazila" if full_mode else "0.1.0-vertical-slice"),
         "generatedAt": utc_now_iso(),
         "projectId": cfg["projectId"],
         "projectName": cfg["projectName"],
@@ -80,9 +82,12 @@ def main() -> int:
             "Bangladesh Bureau of Statistics (BBS) / OCHA ROAP via HDX COD-AB (CC BY-IGO)",
             "geoBoundaries BGD ADM3 & ADM4 (BBS / OCHA ROAP, CC BY 3.0 IGO)",
             "© OpenStreetMap contributors (ODbL 1.0)",
+            "Overture Maps Foundation 2026-12-16.0 (CDLA-Permissive-2.0 / ODbL-1.0) incl. Google Open Buildings v3 (CC BY 4.0) & Microsoft ML Building Footprints (ODbL)",
             "Local Government Engineering Department (LGED) via HDX (legacy HR.info terms — rural roads, education & health POIs)",
             "Copernicus DEM GLO-30 — WorldDEM™ © DLR e.V. and © Airbus Defence and Space GmbH",
-            "ESA WorldCover 10m 2021 v200 © ESA (CC BY 4.0) — satellite land cover, tree cover & missing water fill",
+            "Meta & World Resources Institute (WRI) High-Resolution 1m Global Canopy Height (CC BY 4.0)",
+            "ESA WorldCover 10m 2021 v200 © ESA (CC BY 4.0) & Esri / Impact Observatory 10m Annual Land Cover 2023 (CC BY 4.0)",
+            "EC JRC / Google Global Surface Water v1.4 (CC BY 4.0)",
         ],
     }
 
@@ -90,6 +95,8 @@ def main() -> int:
         "generatedAt": utc_now_iso(),
         "acquiredDatasets": receipt["acquiredDatasets"],
         "lgedMerge": lged_report,
+        "openLayersMerge": open_merge_report,
+        "canopyTrees": canopy_report,
         "missingManualDatasets": [
             m for m in receipt["missingManualDatasets"]
             if not (lged_report and "LGED" in m.get("dataset", ""))
@@ -104,13 +111,16 @@ def main() -> int:
         "reprojectedCounts": reproj_summary["featureCounts"],
         "clippedCounts": clip_summary["layers"],
         "lgedMerge": lged_report,
+        "openLayersMerge": open_merge_report,
+        "canopyTrees": canopy_report,
         "exportSummary": export_summary,
         "warnings": val_report["warnings"],
         "honestyStatement": (
-            "Ordinary building heights lacking OSM height tags are explicitly labeled "
-            "'estimated_from_osm_levels' or 'estimated_from_class'. LGED rural roads/POIs from HDX "
-            "are deduplicated against OSM (12 m road buffer / 35 m POI buffer) and explicitly tagged "
-            "source='lged'. Survey of Bangladesh / NSDI vector layers remain pending manual registration."
+            "Ordinary building heights lacking OSM/Overture height tags are explicitly labeled "
+            "'estimated_from_osm_levels', 'estimated_from_overture_floors', 'estimated_from_area', or 'estimated_from_class'. "
+            "Google Open Buildings, Microsoft ML Building Footprints, Overture Maps roads/water/land_use, "
+            "JRC Global Surface Water, Esri 2023 10m land cover, and Meta/WRI 1m canopy height peaks are deduplicated "
+            "against OpenStreetMap and tagged by source. Survey of Bangladesh / NSDI vector layers remain pending manual registration."
         ),
     }
 

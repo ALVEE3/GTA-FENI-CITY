@@ -1,4 +1,6 @@
 export type Vec2 = [number, number];
+/** Tree point: [x, z] (legacy OSM) or [x, z, canopyHeightM] (Meta/WRI 1 m CHM). */
+export type TreeEntry = [number, number] | [number, number, number];
 
 export interface PolygonRings {
   outer: Vec2[];
@@ -229,7 +231,7 @@ export interface ChunkData {
   water: WaterFeature[];
   waterways: WaterwayFeature[];
   landuse: LanduseFeature[];
-  trees: Vec2[];
+  trees: TreeEntry[];
   barriers: BarrierFeature[];
   lamps: Vec2[];
   pois: PoiFeature[];

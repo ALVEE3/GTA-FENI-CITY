@@ -83,6 +83,13 @@ async function bootstrap(): Promise<void> {
       textures,
       settings.preset !== 'low'
     );
+    world.setGraphicsConfig(
+      game.shadowGenerator,
+      game.presetConfig.maxActiveRadiusChunks,
+      game.presetConfig.vegetationDensity,
+      game.presetConfig.nearLodRadiusChunks,
+      game.presetConfig.maxTreesPerChunk
+    );
     const effects = new EffectsManager(game.scene, manifest.coordinateSystem.origin, textures);
     const traffic = new TrafficSystem(game.scene, overview, 24, game.shadowGenerator);
 
@@ -187,7 +194,9 @@ async function bootstrap(): Promise<void> {
       world.setGraphicsConfig(
         game.shadowGenerator,
         game.presetConfig.maxActiveRadiusChunks,
-        game.presetConfig.vegetationDensity
+        game.presetConfig.vegetationDensity,
+        game.presetConfig.nearLodRadiusChunks,
+        game.presetConfig.maxTreesPerChunk
       );
       world.water.setMirrorEnabled(settings.preset !== 'low');
       traffic.setShadowGenerator(game.shadowGenerator);

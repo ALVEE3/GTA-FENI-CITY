@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-26T20:42:51+00:00",
-  "source": "ESA WorldCover 10m 2021 v200 (CC BY 4.0, tile N21E090)",
+  "source": "ESA WorldCover 10m 2021 v200 + Esri/IO 10m Annual Land Cover 2023 (CC BY 4.0)",
   "file": "terrain/worldcover.png",
   "encoding": "grayscale_png_pixel_equals_esa_class_code",
   "classes": {
@@ -22,5 +22,6 @@
   "maxGameZ": 13111.27,
   "extraWaterPolysAdded": 295,
   "extraWaterAreaHa": 182.12,
-  "pngBytes": 283322
+  "pngBytes": 314269,
+  "esri2023PixelsUpdated": 264855
 }
