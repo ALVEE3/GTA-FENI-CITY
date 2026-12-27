@@ -300,6 +300,7 @@ export class BuildingManager {
       'osm:way/662564939',
       'osm:way/662564936',
       'osm:way/662564938',
+      'osm:way/670395251',  // Sharshadi Shahi (Mubarak Shah) Mosque (Google Maps verified)
       'osm:way/337763026',  // Paurashava overlapping block
       'osm:way/972888698',  // Boddhobhumi overlapping boxes
       'osm:way/972888693',

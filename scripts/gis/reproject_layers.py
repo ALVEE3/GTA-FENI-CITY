@@ -575,6 +575,36 @@ def main() -> int:
         "historic_sites": _safe_save_gpkg(historic_sites, inter_dir / "historic_sites_utm.gpkg", target_crs),
     }
 
+    # Cross-promote mosque buildings tagged generically as yes/house/residential when a mosque POI sits within 20 m (UTM metres)
+    b_path = inter_dir / "buildings_utm.gpkg"
+    p_path = inter_dir / "pois_utm.gpkg"
+    if b_path.exists() and p_path.exists():
+        b_gdf = gpd.read_file(b_path)
+        p_gdf = gpd.read_file(p_path)
+        mosque_pois = p_gdf[
+            (p_gdf["category"] == "place_of_worship")
+            & p_gdf["name"].astype(str).str.lower().apply(
+                lambda s: any(k in s for k in ("mosque", "masjid", "mosjid", "মসজিদ"))
+            )
+        ]
+        if not b_gdf.empty and not mosque_pois.empty:
+            sidx = b_gdf.sindex
+            promoted = 0
+            for mpt in mosque_pois.geometry:
+                cands = list(sidx.intersection(mpt.buffer(20.0).bounds))
+                if not cands:
+                    continue
+                dists = b_gdf.iloc[cands].geometry.distance(mpt)
+                best_pos = int(dists.argmin())
+                if float(dists.iloc[best_pos]) <= 20.0:
+                    idx_label = b_gdf.index[cands[best_pos]]
+                    if str(b_gdf.at[idx_label, "buildingClass"]) in ("yes", "house", "residential"):
+                        b_gdf.at[idx_label, "buildingClass"] = "mosque"
+                        promoted += 1
+            if promoted:
+                b_gdf.to_file(b_path, driver="GPKG")
+                print(f"Promoted {promoted} mosque building footprints matched to verified mosque POIs.")
+
     summary = {
         "generatedAt": utc_now_iso(),
         "targetCrs": target_crs,

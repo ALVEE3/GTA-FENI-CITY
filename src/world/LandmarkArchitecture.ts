@@ -15,36 +15,80 @@ import type { WorldOrigin } from './types';
 export interface HeroLandmarkSpec {
   id: string;
   name: string;
-  category: 'monument' | 'mosque' | 'station' | 'stadium' | 'park' | 'heritage' | 'ghat' | 'flyover' | 'bridge' | 'waterfall' | 'cliff';
+  category:
+    | 'monument'
+    | 'mosque'
+    | 'station'
+    | 'stadium'
+    | 'park'
+    | 'heritage'
+    | 'ghat'
+    | 'flyover'
+    | 'bridge'
+    | 'highland'
+    | 'civic'
+    | 'education'
+    | 'hospital'
+    | 'square'
+    | 'transport'
+    | 'prison';
   lat: number;
   lon: number;
   source: string;
+  /** True when the 3D scene uses the real OSM footprint instead of a custom procedural mesh. */
+  mapOnly?: boolean;
 }
 
 /**
  * Verified geographic locations & architectural specs of iconic Feni Sadar landmarks
- * (colors, roof styles, turret/dome counts, and proportions matched to Wikimedia Commons,
- * ArchDaily, Wikipedia, Google Maps Satellite View, and OpenStreetMap).
+ * cross-checked against Google Maps pins & satellite imagery, OpenStreetMap footprints,
+ * Wikimedia Commons, ArchDaily, and Wikipedia.
  */
 export const HERO_LANDMARKS: HeroLandmarkSpec[] = [
-  { id: 'hero_shaheed_minar', name: 'Feni Central Shaheed Minar', category: 'monument', lat: 23.010256, lon: 91.399299, source: 'osm:way/337817309' },
-  { id: 'hero_liberation_monument', name: 'Feni Liberation War Monument', category: 'monument', lat: 23.010787, lon: 91.400797, source: 'osm:way/1164597974' },
-  { id: 'hero_boddhobhumi', name: 'Feni College Boddhobhumi Memorial', category: 'monument', lat: 23.011585, lon: 91.403852, source: 'wikidata+archdaily' },
-  { id: 'hero_pilot_school', name: 'Feni Govt. Pilot High School (Old)', category: 'heritage', lat: 23.01228, lon: 91.40122, source: 'osm:way/1284139892+commons' },
-  { id: 'hero_paurashava', name: 'Feni Paurashava Building', category: 'heritage', lat: 23.011435, lon: 91.401625, source: 'osm+commons' },
-  { id: 'hero_feni_junction', name: 'Feni Junction Railway Station', category: 'station', lat: 23.013104, lon: 91.403182, source: 'osm:node/540028232' },
-  { id: 'hero_stadium', name: 'Bhasha Shaheed Salam Stadium', category: 'stadium', lat: 23.02058, lon: 91.402621, source: 'osm:node/3448181065' },
-  { id: 'hero_rajajhir_ghat', name: 'Rajajhir Dighi Ghat', category: 'ghat', lat: 23.01118, lon: 91.40025, source: 'osm+commons' },
-  { id: 'hero_circuit_house', name: 'Feni Circuit House', category: 'heritage', lat: 23.005097, lon: 91.379564, source: 'osm:way/1093397897+commons' },
-  { id: 'hero_bijoy_ghat', name: 'Bijoy Singh Dighi Ghat', category: 'ghat', lat: 23.00446, lon: 91.3792, source: 'google_maps_satellite+commons' },
-  { id: 'hero_mohipal_flyover', name: 'Mohipal 6-Lane Flyover', category: 'flyover', lat: 23.0086, lon: 91.3802, source: 'osm:way/1110572038' },
-  { id: 'hero_kazirbag_eco', name: 'Kazirbag Eco Park', category: 'park', lat: 23.041339, lon: 91.42365, source: 'google_maps_satellite+commons' },
-  { id: 'hero_mohammad_ali_mosque', name: 'Mohammad Ali Chowdhury Mosque', category: 'mosque', lat: 23.059656, lon: 91.341245, source: 'google_maps_satellite+commons' },
-  { id: 'hero_sharshadi_shahi', name: 'Sharshadi Shahi Mosque', category: 'mosque', lat: 23.050983, lon: 91.337895, source: 'wikidata+commons' },
-  { id: 'hero_lemua_bridge', name: 'Lemua Setu (N1)', category: 'bridge', lat: 22.9612, lon: 91.4418, source: 'osm:way/174176082' },
-  { id: 'hero_muhuri_bridge', name: 'Muhuri Setu (N1)', category: 'bridge', lat: 22.9485, lon: 91.5011, source: 'osm:way/279691067' },
-  { id: 'hero_selonia_waterfall', name: 'Selonia River Waterfall', category: 'waterfall', lat: 23.0564623, lon: 91.4395611, source: 'osm:node/1848936691' },
-  { id: 'hero_dharmapur_cliff', name: 'Dharmapur Cracked-Rock Cliff', category: 'cliff', lat: 23.066908, lon: 91.407412, source: 'copernicus-dem-30m' },
+  // Bespoke 3D architectural landmarks (aligned to exact OSM/Google Maps footprints & orientations)
+  { id: 'hero_shaheed_minar', name: 'Feni Central Shaheed Minar', category: 'monument', lat: 23.0103, lon: 91.399262, source: 'osm:way/337817309+google_maps' },
+  { id: 'hero_liberation_monument', name: 'Muktijodda Sriti Stombo', category: 'monument', lat: 23.01069, lon: 91.400849, source: 'google_maps+osm:way/1164597974' },
+  { id: 'hero_boddhobhumi', name: 'Feni College Boddhobhumi Memorial', category: 'monument', lat: 23.01168, lon: 91.40395, source: 'google_maps+archdaily' },
+  { id: 'hero_pilot_school', name: 'Feni Govt. Pilot High School (Old)', category: 'heritage', lat: 23.012354, lon: 91.401247, source: 'osm:way/1284139892+google_maps' },
+  { id: 'hero_paurashava', name: 'Feni Paurashava Building', category: 'heritage', lat: 23.011412, lon: 91.401468, source: 'osm:way/337763026+google_maps' },
+  { id: 'hero_feni_junction', name: 'Feni Junction Railway Station', category: 'station', lat: 23.013139, lon: 91.403521, source: 'google_maps+osm:node/540028232' },
+  { id: 'hero_stadium', name: 'Bhasha Shaheed Salam Stadium', category: 'stadium', lat: 23.02015, lon: 91.40245, source: 'google_maps_satellite' },
+  { id: 'hero_rajajhir_ghat', name: 'Rajajhir Dighi Ghat', category: 'ghat', lat: 23.011737, lon: 91.400436, source: 'osm:way/182189173+google_maps' },
+  { id: 'hero_circuit_house', name: 'Feni Circuit House', category: 'heritage', lat: 23.005106, lon: 91.379602, source: 'osm:way/1093397897+google_maps' },
+  { id: 'hero_bijoy_ghat', name: 'Bijoy Singh Dighi Ghat', category: 'ghat', lat: 23.004329, lon: 91.379146, source: 'osm:way/628041734+google_maps' },
+  { id: 'hero_kazirbag_eco', name: 'Kazirbag Eco Park', category: 'park', lat: 23.041339, lon: 91.42365, source: 'google_maps_satellite+osm' },
+  { id: 'hero_mohammad_ali_mosque', name: 'Mohammad Ali Chowdhury Mosque', category: 'mosque', lat: 23.05967, lon: 91.341072, source: 'osm:way/662564937+google_maps' },
+  { id: 'hero_sharshadi_shahi', name: 'Sharshadi Shahi (Mubarak Shah) Mosque', category: 'mosque', lat: 23.063616, lon: 91.338665, source: 'google_maps+osm:way/670395251' },
+
+  // Major highway structures & terrain landmarks (geometry streamed from OSM/DEM)
+  { id: 'hero_mohipal_flyover', name: 'Mohipal 6-Lane Flyover', category: 'flyover', lat: 23.009472, lon: 91.38135, source: 'osm:way/1110572038+google_maps', mapOnly: true },
+  { id: 'hero_fatehpur_overpass', name: 'Fatehpur Rail Overpass (N1)', category: 'bridge', lat: 23.039936, lon: 91.365564, source: 'osm:way/819198114+google_maps', mapOnly: true },
+  { id: 'hero_lemua_bridge', name: 'Lemua Setu (N1)', category: 'bridge', lat: 22.961994, lon: 91.44205, source: 'osm:way/174176082+google_maps', mapOnly: true },
+  { id: 'hero_lemua_beili_bridge', name: 'Lemua Bailey Bridge', category: 'bridge', lat: 22.956123, lon: 91.439897, source: 'google_maps', mapOnly: true },
+  { id: 'hero_muhuri_bridge', name: 'Muhuri Setu (N1)', category: 'bridge', lat: 22.949557, lon: 91.50176, source: 'osm:way/279691067+google_maps', mapOnly: true },
+  { id: 'hero_dharmapur_cliff', name: 'Dharmapur Highland', category: 'highland', lat: 23.066908, lon: 91.407412, source: 'copernicus-dem-30m', mapOnly: true },
+
+  // Verified Google Maps civic, education, health, mosque, park & square anchors
+  { id: 'hero_boro_jame_masjid', name: 'Feni Boro Jame Masjid', category: 'mosque', lat: 23.008081, lon: 91.400107, source: 'google_maps+osm:way/1283737344', mapOnly: true },
+  { id: 'hero_tomizia_masjid', name: 'Tomizia Masjid', category: 'mosque', lat: 23.013935, lon: 91.400344, source: 'google_maps+osm:way/337763862', mapOnly: true },
+  { id: 'hero_dc_office', name: "Deputy Commissioner's Office", category: 'civic', lat: 23.0195, lon: 91.387986, source: 'google_maps+osm:way/527444783', mapOnly: true },
+  { id: 'hero_zila_parishad', name: 'Feni Zila Parishad', category: 'civic', lat: 23.013849, lon: 91.397383, source: 'google_maps+osm:way/972301039', mapOnly: true },
+  { id: 'hero_model_thana', name: 'Feni Model Police Station', category: 'civic', lat: 23.011945, lon: 91.398302, source: 'google_maps+osm:way/1376927979', mapOnly: true },
+  { id: 'hero_jail_new', name: 'Feni District Jail-1 (New)', category: 'prison', lat: 23.034771, lon: 91.42022, source: 'google_maps+osm:way/1310893721', mapOnly: true },
+  { id: 'hero_jail_old', name: 'Feni District Jail-2 (Old)', category: 'prison', lat: 23.010188, lon: 91.400928, source: 'google_maps+osm:way/337747412', mapOnly: true },
+  { id: 'hero_govt_college', name: 'Feni Government College', category: 'education', lat: 23.012186, lon: 91.402116, source: 'google_maps+osm:way/1284139876', mapOnly: true },
+  { id: 'hero_alia_madrasah', name: 'Feni Alia Kamil Madrasah', category: 'education', lat: 23.013687, lon: 91.397923, source: 'google_maps+osm:way/1283729116', mapOnly: true },
+  { id: 'hero_feni_university', name: 'Feni University', category: 'education', lat: 23.021681, lon: 91.386017, source: 'google_maps', mapOnly: true },
+  { id: 'hero_girls_cadet', name: "Feni Girls' Cadet College", category: 'education', lat: 23.028952, lon: 91.396781, source: 'google_maps+osm:way/182867781', mapOnly: true },
+  { id: 'hero_polytechnic', name: 'Feni Polytechnic Institute', category: 'education', lat: 23.031239, lon: 91.410695, source: 'google_maps+osm:way/1311506954', mapOnly: true },
+  { id: 'hero_computer_inst', name: 'Feni Computer Institute', category: 'education', lat: 23.03471, lon: 91.419285, source: 'google_maps+osm:way/1310893715', mapOnly: true },
+  { id: 'hero_general_hospital', name: '250-Bed General Hospital, Feni', category: 'hospital', lat: 23.029913, lon: 91.406101, source: 'google_maps+osm:node/2333176631', mapOnly: true },
+  { id: 'hero_mizan_maidan', name: 'Mizan Maidan', category: 'park', lat: 23.013543, lon: 91.398326, source: 'google_maps', mapOnly: true },
+  { id: 'hero_shishu_park', name: 'Feni Shishu Park', category: 'park', lat: 23.013073, lon: 91.400151, source: 'google_maps+osm:way/630628057', mapOnly: true },
+  { id: 'hero_golden_shishu_park', name: 'Golden Sishu Park', category: 'park', lat: 23.002758, lon: 91.380676, source: 'google_maps', mapOnly: true },
+  { id: 'hero_doyel_square', name: 'Doyel Square (Zero Point)', category: 'square', lat: 23.010044, lon: 91.399143, source: 'google_maps', mapOnly: true },
+  { id: 'hero_khejur_chattar', name: 'Khejur Chattar (Trunk Rd 0 Pt)', category: 'square', lat: 23.009647, lon: 91.399378, source: 'google_maps', mapOnly: true },
+  { id: 'hero_mohipal_bus_stand', name: 'Mohipal Bus Stand', category: 'transport', lat: 23.008606, lon: 91.381897, source: 'google_maps', mapOnly: true },
 ];
 
 function hexToColor3(hex: string): Color3 {
@@ -144,12 +188,7 @@ export class LandmarkArchitecture {
     }
 
     for (const spec of HERO_LANDMARKS) {
-      if (
-        spec.category === 'flyover' ||
-        spec.category === 'bridge' ||
-        spec.category === 'waterfall' ||
-        spec.category === 'cliff'
-      ) continue;
+      if (spec.mapOnly) continue;
       const gp = geoToGame({ lat: spec.lat, lon: spec.lon }, origin);
       const cc = worldToChunk(gp.x, gp.z, chunkSize);
       const list = this.byChunk.get(cc.key) ?? [];
@@ -204,6 +243,8 @@ export class LandmarkArchitecture {
 
       switch (e.spec.id) {
         case 'hero_shaheed_minar': {
+          // Aligned to osm:way/337817309 (+7.9 deg ENU)
+          root.rotation.y = 0.1386;
           box('sm_step1', 18, 0.45, 13, 0, 0.15, 0, 'concrete');
           box('sm_step2', 14.5, 0.45, 9.8, 0, 0.6, 0, 'pureWhite');
           box('sm_plinth', 11.5, 0.5, 7.2, 0, 1.05, 0, 'pureWhite');
@@ -224,6 +265,8 @@ export class LandmarkArchitecture {
         }
 
         case 'hero_liberation_monument': {
+          // Aligned with Feni Rd south of Rajajhir Dighi SE corner (Muktijodda Sriti Stombo)
+          root.rotation.y = 0.14;
           // Dark gray granite stele on curved cream saddle atop 4-step terracotta-red plinth (verified on Commons)
           for (let s = 0; s < 4; s++) {
             const sz = 11.5 - s * 1.4;
@@ -236,6 +279,8 @@ export class LandmarkArchitecture {
         }
 
         case 'hero_boddhobhumi': {
+          // Aligned with Feni Govt. College eastern edge facing open plaza
+          root.rotation.y = 0.09;
           // ArchDaily-verified Feni College Boddhobhumi Sritisthombho (Vector Plinth):
           // Two 40-ft (12.2 m) fair-faced concrete goalpost slabs, matte-black back wall with red-lit
           // bullet holes, 6 suspended copper cylinders, 16-step terracotta-red brick plinth!
@@ -262,6 +307,8 @@ export class LandmarkArchitecture {
         }
 
         case 'hero_mohammad_ali_mosque': {
+          // Aligned to osm:way/662564937 (+92.3 deg -> 3 eastern portals face +X EAST, qibla -X WEST)
+          root.rotation.y = Math.PI * 0.5 + 0.04;
           // Wikimedia Commons verified: Terracotta-peach stucco (#C9785A), cream trim (#EAE2D3),
           // teal-green doors (#146E6E), 3 cream-white bulbous domes on octagonal drums with bronze finials,
           // 4 prominent octagonal corner turrets + 2 slender central-bay turrets, raised courtyard & gateway!
@@ -301,6 +348,8 @@ export class LandmarkArchitecture {
         }
 
         case 'hero_sharshadi_shahi': {
+          // Google Maps Mubarak Shah Mosque (osm:way/670395251): eastern arches face +X EAST, qibla -X WEST
+          root.rotation.y = Math.PI * 0.5 + 0.033;
           // Wikimedia Commons verified: Unplastered aged red-brick (#A64B2A), light-gray concrete plinth (#CFCAC0),
           // 3 low hemispherical brick domes directly on roof (NO corner turrets/minarets!), 3 recessed pointed arches
           box('sh_plinth', 18.5, 0.55, 9.5, 0, 0.2, 0, 'concrete');
@@ -317,24 +366,28 @@ export class LandmarkArchitecture {
         }
 
         case 'hero_pilot_school': {
+          // Matched exactly to osm:way/1284139892 (93.6 x 8.8 m, +11.9 deg ENU) — clear of Feni Garden City & service lane
+          root.rotation.y = 0.2075;
           // Wikimedia Commons verified: Deep colonial red brick (#8A2B26), cream arch trim & stringcourses (#E8E4DA),
           // continuous rhythm of ~20 arched verandah bays on 2 floors, central rooftop pavilion!
-          box('ps_plinth', 88, 0.7, 19, 0, 0.2, 0, 'concrete');
-          box('ps_body', 86, 8.8, 17, 0, 4.9, 0, 'pilotBrick');
+          box('ps_plinth', 92, 0.7, 9.6, 0, 0.2, 0, 'concrete');
+          box('ps_body', 90, 8.8, 8.6, 0, 4.9, 0, 'pilotBrick');
           // Cream stringcourses & flat parapet
-          box('ps_sc1', 86.8, 0.48, 17.6, 0, 4.85, 0, 'pureWhite');
-          box('ps_sc2', 87.2, 0.52, 18.0, 0, 9.3, 0, 'pureWhite');
+          box('ps_sc1', 90.8, 0.48, 9.2, 0, 4.85, 0, 'pureWhite');
+          box('ps_sc2', 91.2, 0.52, 9.6, 0, 9.3, 0, 'pureWhite');
           // Central small rooftop sign pavilion
-          box('ps_top_pav', 12.0, 2.1, 4.2, 0, 10.6, 6.2, 'pilotBrick');
-          box('ps_top_trim', 12.8, 0.38, 4.8, 0, 11.75, 6.2, 'pureWhite');
+          box('ps_top_pav', 12.0, 2.1, 3.8, 0, 10.6, 2.2, 'pilotBrick');
+          box('ps_top_trim', 12.8, 0.38, 4.4, 0, 11.75, 2.2, 'pureWhite');
           // Symmetrical cream colonnade pillars across both levels facing south playing field
-          for (let ox = -38; ox <= 38; ox += 4.2) {
-            box(`ps_col_${ox}`, 0.55, 8.3, 1.0, ox, 4.7, 8.75, 'pureWhite');
+          for (let ox = -40; ox <= 40; ox += 4.2) {
+            box(`ps_col_${ox}`, 0.55, 8.3, 0.85, ox, 4.7, 4.55, 'pureWhite');
           }
           break;
         }
 
         case 'hero_paurashava': {
+          // Aligned to osm:way/337763026 (+9.3 deg ENU) at Google Maps Feni Municipality pin
+          root.rotation.y = 0.1629;
           // Wikimedia Commons verified: 2-story pale butter-yellow (#EFE8B8), deep maroon-red pilasters (#7C2D2B),
           // teal-turquoise roof fascia (#66B2B2), upper colonnade balustrade
           box('pv_plinth', 36, 0.65, 16, 0, 0.2, 0, 'concrete');
@@ -349,6 +402,8 @@ export class LandmarkArchitecture {
         }
 
         case 'hero_circuit_house': {
+          // Aligned to osm:way/1093397897 (+7.2 deg ENU); portico faces south toward Bijoy Singh Dighi Rd
+          root.rotation.y = 0.1258;
           // Wikimedia Commons verified: Off-white stucco (#E6E7E4), dark-gray stone portico (#787B7E),
           // black balcony railings (#2B2E33), red brick-paved forecourt (#8C4C42)
           box('ch_fore', 42, 0.28, 28, 0, 0.1, 6, 'circuitPaver');
@@ -364,63 +419,67 @@ export class LandmarkArchitecture {
         }
 
         case 'hero_feni_junction': {
-          root.rotation.y = -0.62;
-          box('fj_plinth', 42, 0.95, 12, 0, 0.4, -12, 'concrete');
-          box('fj_body', 38, 6.2, 9.5, 0, 3.9, -12, 'pauroYellow');
-          box('fj_band', 38.6, 0.55, 9.9, 0, 6.8, -12, 'terracottaBrick');
-          box('fj_roof', 40.5, 0.45, 11.5, 0, 7.35, -12, 'canopyGreen');
+          // Exact NW-SE orientation of osm:way/182865712 & 182865709 platforms (-37.8 deg = -0.660 rad).
+          // Station building sits on the SW side (+Z local) facing the tracks (-Z local); foot overbridge spans ACROSS both tracks.
+          root.rotation.y = -0.66;
+          box('fj_plinth', 42, 0.95, 12, 0, 0.4, 15.0, 'concrete');
+          box('fj_body', 38, 6.2, 9.5, 0, 3.9, 15.0, 'pauroYellow');
+          box('fj_band', 38.6, 0.55, 9.9, 0, 6.8, 15.0, 'terracottaBrick');
+          box('fj_roof', 40.5, 0.45, 11.5, 0, 7.35, 15.0, 'canopyGreen');
           for (let ox = -16; ox <= 16; ox += 4) {
-            box(`fj_col_${ox}`, 0.55, 5.4, 0.55, ox, 3.4, -6.5, 'pureWhite');
+            box(`fj_col_${ox}`, 0.55, 5.4, 0.55, ox, 3.4, 9.5, 'pureWhite');
           }
-          box('fj_ver', 38, 0.35, 3.0, 0, 4.8, -6.2, 'canopyGreen');
-          // Overhead steel foot overbridge spanning across all 4 tracks
-          for (const ox of [-11, 11]) {
-            box(`fj_fb_leg_${ox}`, 2.6, 6.8, 2.6, ox, 3.4, 4.5, 'steel');
+          box('fj_ver', 38, 0.35, 3.0, 0, 4.8, 9.2, 'canopyGreen');
+          // Overhead steel foot overbridge spanning perpendicular ACROSS both platforms (z = -24 to +5.5)
+          for (const oz of [-24.0, 5.5]) {
+            box(`fj_fb_leg_${oz}`, 2.6, 6.8, 2.6, 0, 3.4, oz, 'steel');
           }
-          box('fj_fb_deck', 25, 0.48, 3.0, 0, 6.7, 4.5, 'steel');
-          box('fj_fb_roof', 25.4, 0.25, 3.4, 0, 9.2, 4.5, 'canopyGreen');
+          box('fj_fb_deck', 3.2, 0.48, 31.5, 0, 6.7, -9.25, 'steel');
+          box('fj_fb_roof', 3.6, 0.25, 31.9, 0, 9.2, -9.25, 'canopyGreen');
           break;
         }
 
         case 'hero_stadium': {
-          // Shift SW (-28, +22) & align (0.24 rad) cleanly inside the real parcel south-west of Kamal Hajari Rd
-          // (osm:way/337766358) so ZERO road slivers cross the football pitch or concrete galleries!
-          const cxS = e.x - 28;
-          const czS = e.z + 22;
-          root.position.set(cxS, gy, czS);
-          let maxStY = terrain.sampleHeight(cxS, czS);
-          for (let sx = -46; sx <= 46; sx += 23) {
-            for (let sz = -34; sz <= 34; sz += 17) {
-              const hy = terrain.sampleHeight(cxS + sx, czS + sz);
-              if (hy > maxStY) maxStY = hy;
-            }
+          // Google Maps pitch center (23.02015, 91.40245), long axis NNE-SSW parallel to Feni Rd (-0.395 rad = -22.6 deg).
+          // Concrete gallery on west (-X) side, roofed main pavilion on north (-Z) end, open east/south (>24 m clear of all roads).
+          const hw = 34;
+          const hd = 42;
+          let maxStY = gy;
+          for (const [sx, sz] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd], [0, 0]]) {
+            const wx = e.x + sx * Math.cos(-0.395) + sz * Math.sin(-0.395);
+            const wz = e.z - sx * Math.sin(-0.395) + sz * Math.cos(-0.395);
+            const hy = terrain.sampleHeight(wx, wz);
+            if (hy > maxStY) maxStY = hy;
           }
           root.position.y = maxStY + 0.35;
-          root.rotation.y = 0.24;
-          box('st_skirt', 96, 4.4, 68, 0, -2.15, 0, 'concrete');
-          box('st_pitch', 86, 0.26, 56, 0, 0.14, 0, 'turf');
-          box('st_l1', 78, 0.06, 0.42, 0, 0.29, -24, 'pureWhite');
-          box('st_l2', 78, 0.06, 0.42, 0, 0.29, 24, 'pureWhite');
-          box('st_l3', 0.42, 0.06, 48, -39, 0.29, 0, 'pureWhite');
-          box('st_l4', 0.42, 0.06, 48, 39, 0.29, 0, 'pureWhite');
-          box('st_mid', 0.42, 0.06, 48, 0, 0.29, 0, 'pureWhite');
-          for (const gx of [-39, 39]) {
-            cyl(`st_gp1_${gx}`, 2.5, 0.14, 0.14, gx, 1.4, -3.5, 'pureWhite', 6);
-            cyl(`st_gp2_${gx}`, 2.5, 0.14, 0.14, gx, 1.4, 3.5, 'pureWhite', 6);
-            box(`st_gb_${gx}`, 0.14, 0.14, 7.1, gx, 2.65, 0, 'pureWhite');
+          root.rotation.y = -0.395;
+          box('st_skirt', 72, 4.4, 88, 0, -2.15, 0, 'concrete');
+          box('st_pitch', 48, 0.26, 74, 2, 0.14, 2, 'turf');
+          box('st_l1', 42, 0.06, 0.42, 2, 0.29, -31, 'pureWhite');
+          box('st_l2', 42, 0.06, 0.42, 2, 0.29, 35, 'pureWhite');
+          box('st_l3', 0.42, 0.06, 66, -19, 0.29, 2, 'pureWhite');
+          box('st_l4', 0.42, 0.06, 66, 23, 0.29, 2, 'pureWhite');
+          box('st_mid', 42, 0.06, 0.42, 2, 0.29, 2, 'pureWhite');
+          for (const gz of [-31, 35]) {
+            cyl(`st_gp1_${gz}`, 2.5, 0.14, 0.14, -1.5, 1.4, gz, 'pureWhite', 6);
+            cyl(`st_gp2_${gz}`, 2.5, 0.14, 0.14, 5.5, 1.4, gz, 'pureWhite', 6);
+            box(`st_gb_${gz}`, 7.1, 0.14, 0.14, 2, 2.65, gz, 'pureWhite');
           }
-          // West & North tiered concrete galleries
+          // West/NW tiered concrete gallery along -X side
           for (let t = 0; t < 4; t++) {
-            box(`st_gw_${t}`, 84, 1.25, 2.6, 0, 0.6 + t * 1.25, -31 - t * 2.3, 'concrete');
-            box(`st_gn_${t}`, 2.6, 1.2, 54, -46 - t * 2.2, 0.58 + t * 1.2, 0, 'concrete');
+            box(`st_gw_${t}`, 2.5, 1.25, 76, -24.5 - t * 2.2, 0.6 + t * 1.25, 0, 'concrete');
           }
-          box('st_pav_roof', 28, 0.4, 11.5, 0, 9.2, -34, 'canopyGreen');
-          for (let px = -12; px <= 12; px += 6) {
-            cyl(`st_pp_${px}`, 4.4, 0.28, 0.28, px, 7.0, -30.5, 'steel', 6);
+          // North tiered stand + roofed main pavilion along -Z end
+          for (let t = 0; t < 4; t++) {
+            box(`st_gn_${t}`, 48, 1.2, 2.5, 2, 0.58 + t * 1.2, -37.5 - t * 2.1, 'concrete');
           }
-          box('st_ws', 94, 2.6, 0.55, 0, 1.3, 33, 'pureWhite');
-          box('st_we', 0.55, 2.6, 66, 47, 1.3, 0, 'pureWhite');
-          for (const [fx, fz] of [[-46, -32], [46, -32], [-46, 32], [46, 32]]) {
+          box('st_pav_roof', 30, 0.4, 10.5, 2, 9.2, -41.5, 'canopyGreen');
+          for (let px = -11; px <= 15; px += 6.5) {
+            cyl(`st_pp_${px}`, 4.4, 0.28, 0.28, px, 7.0, -37.5, 'steel', 6);
+          }
+          box('st_ws', 62, 2.4, 0.55, 1, 1.2, 42, 'pureWhite');
+          box('st_we', 0.55, 2.4, 82, 31, 1.2, 1, 'pureWhite');
+          for (const [fx, fz] of [[-32, -41], [31, -41], [-32, 41], [31, 41]]) {
             cyl(`st_fl_${fx}_${fz}`, 22, 0.42, 0.85, fx, 11, fz, 'steel', 8);
             box(`st_flh_${fx}_${fz}`, 4.0, 1.6, 0.55, fx, 22.3, fz, 'pureWhite');
           }
@@ -430,7 +489,10 @@ export class LandmarkArchitecture {
         case 'hero_rajajhir_ghat':
         case 'hero_bijoy_ghat': {
           const isBijoy = e.spec.id === 'hero_bijoy_ghat';
-          const w = isBijoy ? 22 : 16;
+          // Rajajhir Dighi main ghat is on the EAST shore facing WEST into water (-78.1 deg);
+          // Bijoy Singh Dighi main ghat is on the NORTH shore facing SOUTH into water (+0.5 deg).
+          root.rotation.y = isBijoy ? 0.009 : -Math.PI * 0.5 + 0.208;
+          const w = isBijoy ? 22 : 18;
           const stepMat = isBijoy ? 'darkGhat' : 'concrete';
           box('gh_deck', w, 0.55, 6.0, 0, 0.25, -2.5, stepMat);
           for (let s = 0; s < 6; s++) {

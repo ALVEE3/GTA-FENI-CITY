@@ -375,13 +375,19 @@ export class WorldMap {
       c.fillStyle =
         h.category === 'mosque'
           ? '#10b981'
-          : h.category === 'flyover' || h.category === 'bridge'
+          : h.category === 'flyover' || h.category === 'bridge' || h.category === 'transport'
           ? '#f97316'
           : h.category === 'park'
           ? '#4ade80'
-          : h.category === 'waterfall'
-          ? '#06b6d4'
-          : h.category === 'cliff'
+          : h.category === 'hospital'
+          ? '#ef4444'
+          : h.category === 'education'
+          ? '#38bdf8'
+          : h.category === 'civic' || h.category === 'prison'
+          ? '#a78bfa'
+          : h.category === 'square'
+          ? '#fbbf24'
+          : h.category === 'highland'
           ? '#d97706'
           : '#f43f5e';
       c.strokeStyle = '#0f172a';
